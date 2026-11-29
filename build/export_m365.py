@@ -25,6 +25,9 @@ Differences from the Claude plugin that this exporter resolves:
   - Declarative agent limits: instructions ≤ 8,000 characters, ≤ 8 agent_skills, name ≤ 100,
     description ≤ 1,000, one declarative agent per app. The Claude agent lists every skill it
     uses; build/m365-agent.json picks the M365 subset and the conversation starters (ADR-0017).
+  - The declarative agent's 8 skills leave out okf-standard, so the agent package holds no OKF-WRITING-GUIDE.md: its
+    copies of the skills and templates say to write each section from the note in its template instead, and no file
+    of the package names the guide. The Cowork plugin and the standalone skills keep okf-standard and the guide.
 
 Usage:
     python3 build/export_m365.py [--out dist/m365] [--developer "Name"] [--website URL]
@@ -149,6 +152,61 @@ def strip_agent_viewer(instructions: str) -> str:
         raise SystemExit(f"{AGENT_SRC.name}: names okf_viewer outside {AGENT_VIEWER.strip()!r}, the one part the "
                          "Microsoft 365 package removes")
     return text
+
+
+# The declarative agent package holds no okf-standard, so no OKF-WRITING-GUIDE.md: its copies of the skills say to
+# write each section from the note in its template, each template's pointer line says the same, and the build stops
+# when a file of the package names the guide anywhere else
+GUIDE = "OKF-WRITING-GUIDE.md"
+GUIDE_POINTER = ("{{How to write this concept: OKF-WRITING-GUIDE.md, in the okf-standard skill's references. "
+                 "Delete this line.}}")
+AGENT_POINTER = ("{{How to write this concept: write each section from its note, the line in double braces under its "
+                 "heading, and replace the note with the section's text. Delete this line.}}")
+AGENT_NO_GUIDE = {
+    "okf-capture": (
+        ("4. **Write** from the template `templates/<type>.md`, following `(okf-standard skill) references/OKF-WRITING-GUIDE.md`:",
+         "4. **Write** from the template `templates/<type>.md`, each section from the note in its template:"),
+        ("No note and no pointer line to the guide stays in the concept.",
+         "No note and no pointer line stays in the concept."),
+    ),
+    "okf-distill": (
+        ("each section written from its note following `(okf-standard skill) references/OKF-WRITING-GUIDE.md`",
+         "each section written from the note in its template"),
+    ),
+    "okf-review": (
+        ("The person checks each concept against `(okf-standard skill) references/OKF-WRITING-GUIDE.md`: what each "
+         "section holds and the eight style rules.",
+         "The person checks each section of each concept against its note in the template of the concept's type, "
+         "which the skill that writes that type carries."),
+    ),
+}
+
+
+def guide_named(root: Path) -> list[str]:
+    """The files under root that name OKF-WRITING-GUIDE.md."""
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_file() and GUIDE.encode() in p.read_bytes())
+
+
+def strip_agent_guide(skills: Path) -> None:
+    """The agent package's copies of the skills, under skills, without the guide's name: each sentence of
+    AGENT_NO_GUIDE replaced once, and each template's pointer line replaced by AGENT_POINTER."""
+    for skill, pairs in AGENT_NO_GUIDE.items():
+        if not (skills / skill).is_dir():
+            continue
+        md = skills / skill / "SKILL.md"
+        text = md.read_text(encoding="utf-8")
+        for old, new in pairs:
+            if text.count(old) != 1:
+                raise SystemExit(f"{skill}: SKILL.md does not hold this text once, so the agent package cannot drop "
+                                 f"its mention of {GUIDE}: {old!r}")
+            text = text.replace(old, new)
+        md.write_text(text, encoding="utf-8")
+    for template in sorted(skills.glob("*/templates/*.md")):
+        text = template.read_text(encoding="utf-8")
+        if text.count(GUIDE_POINTER) > 1:
+            raise SystemExit(f"{template}: holds the pointer line to {GUIDE} more than once")
+        template.write_text(text.replace(GUIDE_POINTER, AGENT_POINTER), encoding="utf-8")
 
 
 def templates_of(skill: str) -> list[str]:
@@ -353,6 +411,7 @@ def build_agent_package(out: Path, built_skills: Path, base_manifest: dict) -> P
     (apkg / "skills").mkdir(parents=True)
     for sk in agent["skills"]:
         shutil.copytree(built_skills / sk, apkg / "skills" / sk)
+    strip_agent_guide(apkg / "skills")
     for icon in ("color.png", "outline.png"):
         if (built_skills.parent / icon).exists():
             shutil.copy2(built_skills.parent / icon, apkg / icon)
@@ -374,6 +433,10 @@ def build_agent_package(out: Path, built_skills: Path, base_manifest: dict) -> P
                                "full": agent["description"]}
     manifest["copilotAgents"] = {"declarativeAgents": [{"id": "knowledgeArchitect", "file": "declarativeAgent.json"}]}
     (apkg / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    named = guide_named(apkg)
+    if named:
+        raise SystemExit(f"agent package: names {GUIDE}, which it does not hold, outside the parts it rewrites: "
+                         f"{', '.join(named)}")
     zp = out / "okf-knowledge-architect-m365.zip"
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(apkg.rglob("*")):

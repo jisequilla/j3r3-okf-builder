@@ -211,6 +211,11 @@ def writing_guide(tmp: Path) -> None:
     print(f"{', '.join(GUIDE_SKILLS)} name {GUIDE}")
 
 
+def _place(path: Path) -> str:
+    """A path as a message names it: relative to the repository when inside it, else whole."""
+    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+
+
 def guide_beside_standard(root: Path) -> int:
     """Each OKF-STANDARD.md under root, or in a zip under it or root itself a zip, has OKF-WRITING-GUIDE.md beside it, byte for byte the
     source; returns how many places carry it."""
@@ -222,7 +227,7 @@ def guide_beside_standard(root: Path) -> int:
         if p.name == "OKF-STANDARD.md":
             guide = p.with_name(GUIDE)
             expect(guide.is_file() and guide.read_bytes() == source,
-                   f"{guide.relative_to(ROOT)}: missing or not byte for byte the source")
+                   f"{_place(guide)}: missing or not byte for byte the source")
             places += 1
         elif p.suffix == ".zip":
             with zipfile.ZipFile(p) as zf:
@@ -231,23 +236,61 @@ def guide_beside_standard(root: Path) -> int:
                     if n.rsplit("/", 1)[-1] == "OKF-STANDARD.md":
                         g = n[:-len("OKF-STANDARD.md")] + GUIDE
                         expect(g in names and zf.read(g) == source,
-                               f"{p.relative_to(ROOT)}:{g}: missing or not byte for byte the source")
+                               f"{_place(p)}:{g}: missing or not byte for byte the source")
                         places += 1
-    expect(places, f"{root.relative_to(ROOT)} carries no OKF-STANDARD.md")
+    expect(places, f"{_place(root)} carries no OKF-STANDARD.md")
     return places
 
 
+def guide_planted(tmp: Path, skill: Path, name: str) -> None:
+    """guide_beside_standard on copies of the okf-standard skill at skill, in a directory and inside a zip: the copy
+    as built passes, and the guide removed or altered by one byte fails with the message naming the place, exactly."""
+    import zipfile
+
+    def removed(guide: Path) -> None:
+        guide.unlink()
+
+    def altered(guide: Path) -> None:
+        data = guide.read_bytes()
+        guide.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+
+    for case, plant in (("as built", None), ("removed", removed), ("altered", altered)):
+        base = tmp / f"guide-planted-{name}" / case.replace(" ", "-")
+        copy = base / "dir" / "okf-standard"
+        shutil.copytree(ROOT / skill, copy)
+        if plant:
+            plant(copy / "references" / GUIDE)
+        archive = base / "okf-standard.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for f in sorted(copy.rglob("*")):
+                if f.is_file():
+                    zf.write(f, f.relative_to(copy.parent))
+        for where, root, place in (("directory", base / "dir", str(copy / "references" / GUIDE)),
+                                   ("zip", archive, f"{archive}:okf-standard/references/{GUIDE}")):
+            if plant is None:
+                expect(guide_beside_standard(root) == 1, f"guide_beside_standard fails on the copy as built ({where})")
+                continue
+            try:
+                guide_beside_standard(root)
+            except Fail as e:
+                want = f"{place}: missing or not byte for byte the source"
+                expect(str(e) == want, f"the guide {case} ({where}): the check says {str(e)!r}, not {want!r}")
+            else:
+                raise Fail(f"guide_beside_standard passes with the guide {case} ({where})")
+    print(f"guide_beside_standard passes on {skill} copied as built, and fails naming the place with the guide "
+          "removed or altered by one byte, in a directory and in a zip")
+
+
 def decision_template(tmp: Path) -> None:
-    """templates/decision.md filled in as DEC-0001 of a fresh bundle: no placeholder, note or pointer left, its
-    frontmatter whole, lint --strict with no finding, and listed under # Decisions of base/decisions/index.md"""
+    """templates/decision.md filled in as DEC-0001 of a fresh bundle: no {{ left, its frontmatter whole, lint --strict
+    with no finding, and listed under # Decisions of base/decisions/index.md. That no text of a note or of the pointer
+    is left is the writing-guide step's: it checks each one sits whole inside one {{...}}, which filling replaces"""
     k = tmp / "decision-template" / "knowledge"
     uv(S / "okf_init.py", "--root", k.parent, *INIT)
     fill = {"nnnn": "0001", "title": "How we work", "one_sentence_description": "The team works in pairs.",
             "tags": "team", "actor": "human:test", "now": "2026-11-14T00:00:00Z"}
     filled = re.sub(r"\{\{(.*?)\}\}", lambda m: fill.get(m.group(1), "Text."), text(REF / "templates" / "decision.md"))
     expect("{{" not in filled, f"decision.md filled in still holds a placeholder:\n{filled}")
-    left = [n for n in [*DECISION_NOTES.values(), GUIDE_POINTER.strip("{}")] if n in filled]
-    expect(not left, f"decision.md filled in still holds the text of {left}")
     rel = "base/decisions/DEC-0001-how-we-work.md"
     (k / rel).write_text(filled.replace(": ...", ": none."), encoding="utf-8")
     fm = yaml.safe_load(filled.split("---\n")[1])
@@ -309,7 +352,10 @@ def m365(tmp: Path) -> None:
     the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's projection, its okf-init
     shipping a running okf_obsidian.py and its okf-lint reporting the fragment and question codes; its okf-review
     carrying the note in place of the review page item, okf_viewer named nowhere in the package, and the export
-    stopping on okf_viewer planted"""
+    stopping on okf_viewer planted; OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted
+    copy, okf-standard's inventory block naming the guide, and the skills and standalone zips that write or verify a
+    concept naming it; the agent package naming the guide nowhere, its okf-capture and templates writing each section
+    from its note, and the export stopping on the guide's name planted"""
     run("python3", "build/export_m365.py")
     init, migrate, lint_skill = M365 / "okf-init" / "scripts", M365 / "okf-migrate" / "scripts", M365 / "okf-lint"
     root = tmp / "m365"
@@ -349,6 +395,9 @@ def m365(tmp: Path) -> None:
     print("companion files", companions, "; okf-capture ships decision.md and okf-distill points to it")
     print(guide_beside_standard(ROOT / "dist" / "m365"), f"places in dist/m365 carry {GUIDE} beside OKF-STANDARD.md, "
           "byte for byte the source")
+    guide_planted(tmp, M365 / "okf-standard", "m365")
+    _m365_inventory(M365 / "okf-standard" / "SKILL.md")
+    _guide_named_by(M365, "dist/m365/skills", [Path("dist/m365/skills") / f"{s}.zip" for s in GUIDE_SKILLS])
     projection = M365 / "okf-projection" / "scripts" / "okf_projection.py"
     expect((ROOT / projection).is_file(), "okf-projection: does not ship okf_projection.py")
     report = json.loads(uv(projection, EX, "--json"))
@@ -420,6 +469,80 @@ def m365(tmp: Path) -> None:
     _expect_refused(export_m365, tmp, "m365-agent", lambda plugin: None, agent=planted_agent)
     print("exported okf-review: its review page item replaced by the note; dist/m365 names okf_viewer nowhere, and "
           "the export stops on okf_viewer planted in a skill, in okf-review outside that item or in the agent")
+    _agent_without_guide(export_m365, tmp)
+
+
+# The inventory block of the exported okf-standard SKILL.md, exactly: its references/ line names the guide
+M365_INVENTORY = """## Where everything is
+
+In this package each skill carries the scripts and templates it uses, in its own `scripts/` and `templates/`. This skill carries only the references:
+
+```
+references/OKF-STANDARD.md | OKF-WRITING-GUIDE.md | OKF-COMPATIBILITY.md | OKF-SPEC-v0.1.md | OKF-SPEC-v0.2.md
+```
+"""
+# What the agent package's copies say in place of the guide, exactly
+AGENT_CAPTURE_WRITE = "4. **Write** from the template `templates/<type>.md`, each section from the note in its template:"
+AGENT_POINTER = ("{{How to write this concept: write each section from its note, the line in double braces under its "
+                 "heading, and replace the note with the section's text. Delete this line.}}")
+
+
+def _m365_inventory(skill_md: Path) -> None:
+    """The exported okf-standard SKILL.md holds one inventory block, from its heading to its closing fence, equal to
+    M365_INVENTORY."""
+    body = text(skill_md)
+    heading = "## Where everything is\n"
+    expect(body.count(heading) == 1, f"{skill_md}: holds {body.count(heading)} inventory headings, not one")
+    at = body.index(heading)
+    fence = body.index("```\n", at)
+    end = body.index("```\n", fence + 4) + 4
+    block = body[at:end]
+    expect(block == M365_INVENTORY, f"{skill_md}: its inventory block is {block!r}, not {M365_INVENTORY!r}")
+    print(f"{skill_md}: its inventory block names {GUIDE} in references/")
+
+
+def _guide_named_by(skills: Path, label: str, zips: list[Path]) -> None:
+    """okf-capture, okf-distill, okf-review and okf-standard name the guide in skills and in each of zips' SKILL.md."""
+    import zipfile
+
+    missing = [s for s in GUIDE_SKILLS if GUIDE not in text(skills / s / "SKILL.md")]
+    for z in zips:
+        with zipfile.ZipFile(ROOT / z) as zf:
+            if GUIDE not in zf.read("SKILL.md").decode("utf-8"):
+                missing.append(str(z))
+    expect(not missing, f"{skills}: these do not name {GUIDE}: {', '.join(missing)}")
+    print(f"{', '.join(GUIDE_SKILLS)} name {GUIDE} in {skills}" + (f" and {label}/*.zip" if zips else ""))
+
+
+def _agent_without_guide(exporter, tmp: Path) -> None:
+    """The agent package, its directory and its zip, names OKF-WRITING-GUIDE.md nowhere; its okf-capture says to
+    write each section from the note in its template and each template's pointer line is AGENT_POINTER; the export
+    stops on the guide's name planted in a skill or in the agent."""
+    for where in (ROOT / "dist" / "m365" / "agent-package", ROOT / "dist" / "m365" / "okf-knowledge-architect-m365.zip"):
+        leaks = files_naming(where, GUIDE.encode())
+        expect(not leaks, f"{where.relative_to(ROOT)} names {GUIDE}: {leaks}")
+    skills = Path("dist/m365/agent-package/skills")
+    capture = text(skills / "okf-capture" / "SKILL.md").splitlines()
+    expect(capture.count(AGENT_CAPTURE_WRITE) == 1,
+           f"{skills}/okf-capture/SKILL.md does not hold the line {AGENT_CAPTURE_WRITE!r} once")
+    templates = sorted((ROOT / skills).glob("*/templates/*.md"))
+    pointed = [t for t in templates if exporter.GUIDE_POINTER in text(Path(PLUGIN, "skills", "okf-standard", "templates", t.name))]
+    bad = [str(t.relative_to(ROOT)) for t in pointed if text(t).split("---\n", 2)[2].splitlines()[1] != AGENT_POINTER]
+    expect(pointed and not bad, f"these agent package templates do not carry {AGENT_POINTER!r} as their pointer: {bad}")
+    print(f"the agent package names {GUIDE} nowhere; its okf-capture writes each section from the note in its "
+          f"template, and its {len(pointed)} templates with a pointer carry the agent's pointer line")
+
+    def in_skill(plugin: Path) -> None:
+        md = plugin / "skills" / "okf-lint" / "SKILL.md"
+        md.write_text(md.read_text(encoding="utf-8") + f"\nRead {GUIDE}.\n", encoding="utf-8")
+
+    agent = tmp / "planted-guide-agent.md"
+    agent.write_text(text(PLUGIN / "agents" / "knowledge-architect.md").replace("# Limits\n", f"# Limits\n\nRead {GUIDE}.\n"),
+                     encoding="utf-8")
+    expect(GUIDE in agent.read_text(encoding="utf-8"), "the agent has no # Limits to plant the guide's name in")
+    _expect_refused(exporter, tmp, "m365-guide-skill", in_skill, word=GUIDE)
+    _expect_refused(exporter, tmp, "m365-guide-agent", lambda plugin: None, agent=agent, word=GUIDE)
+    print(f"the export stops on {GUIDE} planted in a skill of the agent package or in the agent")
 
 
 # The notes that replace okf-review step 11's review page item in the M365 package and the Copilot pack, exactly
@@ -435,6 +558,11 @@ COPILOT_NO_VIEWER = ("    - **A review page private to the person**: the Knowled
 
 def names_viewer(root: Path) -> list[str]:
     """The files under root (or root, a file), and the members of the zips among them, that name okf_viewer."""
+    return files_naming(root, b"okf_viewer")
+
+
+def files_naming(root: Path, word: bytes) -> list[str]:
+    """The files under root (or root, a file), and the members of the zips among them, that hold word."""
     import zipfile
 
     found = []
@@ -444,8 +572,8 @@ def names_viewer(root: Path) -> list[str]:
         rel = p.relative_to(root).as_posix() if root.is_dir() else p.name
         if p.suffix == ".zip":
             with zipfile.ZipFile(p) as zf:
-                found += [f"{rel}:{n}" for n in zf.namelist() if b"okf_viewer" in zf.read(n)]
-        elif b"okf_viewer" in p.read_bytes():
+                found += [f"{rel}:{n}" for n in zf.namelist() if word in zf.read(n)]
+        elif word in p.read_bytes():
             found.append(rel)
     return found
 
@@ -475,8 +603,8 @@ def _viewer_plants():
     return (("skill", other_skill), ("review", review_outside))
 
 
-def _expect_refused(exporter, tmp: Path, name: str, plant, agent: Path | None = None) -> None:
-    """The exporter, run on a copy of the plugin with okf_viewer planted, stops the build naming okf_viewer."""
+def _expect_refused(exporter, tmp: Path, name: str, plant, agent: Path | None = None, word: str = "okf_viewer") -> None:
+    """The exporter, run on a copy of the plugin with word planted, stops the build naming word."""
     import contextlib
 
     plugin = tmp / f"plugin-{name}"
@@ -490,9 +618,9 @@ def _expect_refused(exporter, tmp: Path, name: str, plant, agent: Path | None = 
         with contextlib.redirect_stdout(io.StringIO()):
             exporter.main(["--out", str(tmp / f"out-{name}")])
     except SystemExit as e:
-        expect("okf_viewer" in str(e.code), f"{name}: the export stopped for another reason: {e.code}")
+        expect(word in str(e.code), f"{name}: the export stopped for another reason: {e.code}")
     else:
-        raise Fail(f"{exporter.__name__} exported okf_viewer planted ({name}) without stopping")
+        raise Fail(f"{exporter.__name__} exported {word} planted ({name}) without stopping")
     finally:
         exporter.PLUGIN = saved[0]
         if agent is not None:
@@ -502,7 +630,9 @@ def _expect_refused(exporter, tmp: Path, name: str, plant, agent: Path | None = 
 def copilot(tmp: Path) -> None:
     """Copilot pack: every skill exported with its SKILL.md and the @okf agent naming each one; each SKILL.md's
     frontmatter valid, its description within the limits and in the third person; okf-review's review page item
-    replaced by the note, okf_viewer named nowhere in the pack, and the export stopping on okf_viewer planted"""
+    replaced by the note, okf_viewer named nowhere in the pack, and the export stopping on okf_viewer planted;
+    OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted copy, and the skills that write
+    or verify a concept naming it"""
     run("python3", "build/export_copilot.py", "--zip")
     pack = ROOT / "dist" / "copilot"
     sys.path.insert(0, str(ROOT / "build"))
@@ -529,6 +659,8 @@ def copilot(tmp: Path) -> None:
     for where in (pack, ROOT / "dist" / "okf-copilot-pack.zip"):
         carried = guide_beside_standard(where)
         print(f"{where.relative_to(ROOT)}: {carried} place(s) carry {GUIDE} beside OKF-STANDARD.md, byte for byte the source")
+    guide_planted(tmp, Path("dist/copilot/.github/skills/okf-standard"), "copilot")
+    _guide_named_by(Path("dist/copilot/.github/skills"), "", [])
     for skills in (PLUGIN / "skills", Path("dist/copilot/.github/skills")):
         print(last_line(uv(Path("build/check_skills.py"), skills)))
 
