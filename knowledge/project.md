@@ -5,8 +5,8 @@ description: OKF standard (profile knowledge/3.0) and the okf-builder plugin for
 resource: https://github.com/jisequilla/j3r3-okf-builder
 tags: [okf, knowledge, plugin]
 status: stable
-generated: { by: okf-builder/claude-fable-5-2, at: 2026-11-14T18:23:39Z }
-verified: { by: human:jisequilla, at: 2026-11-14T18:37:53Z }
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-29T23:23:40Z }
+verified: [{ by: human:jisequilla, at: 2026-11-14T18:37:53Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }]
 sources:
   - { id: conformance, resource: /base/policies/okf-conformance.md }
   - { id: dogfooding, resource: /base/decisions/DEC-0001-dogfooding.md }
@@ -53,7 +53,7 @@ Define a standard per-repository knowledge structure (`knowledge/`) based on Goo
 * [Domain](/base/domain/index.md) — OKF glossary
 * [Domain Profile](/base/profile.md) — the types and rules of this bundle
 * [Policies](/base/policies/index.md) — rules every agent must follow in this repo
-* [References](/base/references/index.md) — the standard, the compatibility matrix and the upstream spec
+* [References](/base/references/index.md) — the standard, the writing guide, the compatibility matrix and the upstream spec
 * [Roles](/base/roles/index.md) — the knowledge architect
 * [Runbooks](/base/runbooks/index.md) — release, export, spec update, building in layers
 * [Systems](/base/systems/index.md) — plugin, scripts, exporters

@@ -4,8 +4,8 @@ title: Knowledge architect
 description: How okf-builder serves the KDD knowledge architect role, which the KDD bundle defines; this concept fixes the skills its agent carries, what it hands to a person and its fragment contract with the functional architect.
 tags: [role, knowledge-architect, agents, kdd]
 status: stable
-generated: { by: okf-builder/claude-fable-5-2, at: 2026-11-14T13:39:38Z }
-verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:23Z }, { by: human:jisequilla, at: 2026-11-14T17:35:30Z }]
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-29T23:23:40Z }
+verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:23Z }, { by: human:jisequilla, at: 2026-11-14T17:35:30Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }]
 sources:
   - { id: kdd-role, resource: "https://github.com/jisequilla/kdd-knowledge/blob/929515c/knowledge/base/roles/arquitecto-del-conocimiento.md", title: "KDD bundle: knowledge architect role profile v1.3, human-verified" }
   - { id: kdd-agent, resource: "https://github.com/jisequilla/kdd-knowledge/blob/929515c/knowledge/base/agents/agente-arquitecto-del-conocimiento.md", title: "KDD bundle: knowledge architect agent definition, ten skills" }
@@ -44,7 +44,7 @@ The Claude agent preloads all 11 plugin skills[^adr-0017]. The Microsoft 365 age
 
 The agent's source is `plugin/okf-builder/agents/knowledge-architect.md`, written from this profile and from the KDD agent definition as of kdd-knowledge commit `e4afa95`[^kdd-agent-v2]. At that commit the KDD role is v1.2 (distillation in five kinds); a person verified v1.3 at kdd-knowledge commit `5a6412d`, and its agent under SDR-0018 at `929515c`[^kdd-role]. `just m365` generates the M365 declarative agent from the same file ([Exporters](/base/systems/exporters.md)).
 
-In the M365 agent package none of its 8 skills reads `okf-standard`'s references or templates: each carries the scripts and templates it uses. Only `okf-capture` names the `okf-standard` type table when it classifies a concept, and its templates cover the same types.
+In the M365 agent package none of its 8 skills reads `okf-standard`'s references or templates: each carries the scripts and templates it uses. Only `okf-capture` names the `okf-standard` type table when it classifies a concept, and its templates cover the same types. `okf-capture`, `okf-distill` and `okf-review`, and the pointer line of each template they carry, also name `OKF-WRITING-GUIDE.md`, a file the package does not hold (tracker item okf-eb5.5).
 
 # What it decides and what it hands to a person
 
