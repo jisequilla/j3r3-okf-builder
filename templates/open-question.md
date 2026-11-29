@@ -15,16 +15,20 @@ generated: { by: {{actor}}, at: {{now}} }
 sources: []
 ---
 
+{{How to write this concept: OKF-WRITING-GUIDE.md, in the okf-standard skill's references. Delete this line.}}
+
 # Question
 
-{{The question, in one or two sentences.}}
+{{The question, in one or two sentences. Not a guess at the answer: what the team knows goes in What is known.}}
 
 # Why it matters
 
-{{What it holds up and what goes wrong while it is unanswered. Link the blocked concepts.}}
+{{What the question holds up and what goes wrong while it is unanswered, in one paragraph. A link to each blocked concept.}}
 
 # What is known
 
-{{What the team knows so far, with sources.}}
+{{What the team knows so far, one line per fact, each with its source. Not the discussion that brought it out: that is in the source fragment.}}
 
 # Answer
+
+{{Left out while the question is open. Once it is answered, a summary of the answer in one or two sentences and a link to the concept that holds it. Once it is dropped, the reason in one sentence.}}

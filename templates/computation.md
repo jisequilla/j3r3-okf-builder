@@ -17,7 +17,11 @@ generated: { by: {{actor}}, at: {{now}} }
 sources: []
 ---
 
+{{How to write this concept: OKF-WRITING-GUIDE.md, in the okf-standard skill's references. Delete this line.}}
+
 # Computation
+
+{{The query or code that computes the result, in the code block, with each parameter named as the frontmatter declares it. Then a link to each metric it computes, one per line. Not what the metric means: that is in the metric.}}
 
 ```sql
 SELECT ...
@@ -25,4 +29,4 @@ FROM ...
 WHERE field = @{{param}}
 ```
 
-{{Used by: a link to the metric, /base/metrics/<slug>.md}}
+* {{Used by: a link to the metric, /base/metrics/<slug>.md}}
