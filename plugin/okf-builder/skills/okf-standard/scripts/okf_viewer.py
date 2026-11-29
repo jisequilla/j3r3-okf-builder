@@ -13,11 +13,11 @@ Usage:
 
 - Writes DIR/index.html, the page template the plugin ships (okf-standard/viewer/index.html) byte for byte, and
   DIR/concepts.json, a snapshot of the bundle the page reads:
-  {commit, dirty, built_at, round: {name, title, paths}, concepts: [...]}.
+  {bundle, commit, dirty, built_at, round: {name, title, paths}, concepts: [...]}.
 - Reads the bundle as okf-lint does (scan_bundle): the paths .okfignore matches, projections/ and nested bundles are
   left out, the nested bundles named on one NOTICE line. Each Markdown file with a frontmatter is one concept, but
-  each index.md, log.md and the Conflict Log (by its type); fragments, project.md and base/profile.md included. A
-  frontmatter that cannot be parsed (lint's BAD_YAML) is left out and named on one NOTICE line.
+  each index.md and log.md; fragments, project.md, base/profile.md and the Conflict Log included. A frontmatter that
+  cannot be parsed (lint's BAD_YAML) is left out and named on one NOTICE line.
 - Each concept: path (bundle path), type, title, description, status, decision_status, question_status,
   distillation_status, owner, generated_by, generated_at, verified_by, verified_at (the last entry when verified is
   a list), stale_after, supersedes, superseded_by, layer (base, fragments or root), frontmatter (the raw YAML between
@@ -25,11 +25,14 @@ Usage:
   lint uses, in order of first appearance, with no external, broken or non-concept target. The keys are read with
   the aliases of the Domain Profile lint has in force resolved, also when that profile has findings (one NOTICE line
   says so); frontmatter stays as written.
+- bundle is the title of the bundle's project.md, read as any concept's title is (aliases resolved); the bundle
+  root's directory name when project.md is not one of the concepts (missing, with no frontmatter or one that cannot
+  be parsed; .okfignore never leaves it out) or its title is no text (missing, blank, a number, a list).
 - commit is the repository's HEAD and dirty says whether git reports a change under the bundle; outside git, commit
   is null and dirty false. built_at is now.
 - The round: --round NAME with --paths gives those concepts (each must be one); with no --paths, or no --round, the
   round is every base/ concept in status draft that no person verified at its current generated.at, read as lint's
-  VERIFIED_STALE reads it (human: actors, the latest by time). --round-title defaults to the name.
+  VERIFIED_STALE reads it (human: actors, the latest by time); never the Conflict Log. --round-title defaults to the name.
 - Never overwrites an existing file unless given --force; prints `created <path>`, `rewritten <path>` (with --force)
   or `skipped (exists) <path>` for each file.
 - Exit: 2, writing nothing, when the bundle has no index.md, --out is the bundle or inside it, --paths names no
@@ -158,10 +161,10 @@ def body_of(text: str) -> str:
     return "".join(lines[end + 1:]).lstrip("\n")
 
 
-def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list[str], list[str]]:
+def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list[str], list[str], str]:
     """The concepts of the bundle, sorted by path; the bundle paths of the default round; the files whose frontmatter
-    cannot be parsed (lint's BAD_YAML), which are left out."""
-    docs, bad = [], []
+    cannot be parsed (lint's BAD_YAML), which are left out; the bundle's name."""
+    docs, bad, name = [], [], root.name
     for d in sc.docs:
         if d.path.name in ("index.md", "log.md") or not d.has_fm_block:
             continue
@@ -169,8 +172,8 @@ def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list
             bad.append(d.rel)
             continue
         fm = resolve_aliases(prof, d.frontmatter) if prof is not None else d.frontmatter
-        if concept_type(None, fm) == "Conflict Log":
-            continue
+        if d.rel == "project.md" and isinstance(fm.get("title"), str) and fm["title"].strip():
+            name = fm["title"].strip()
         docs.append((d, fm))
     concepts = {d.path.resolve(): "/" + d.rel for d, _ in docs}
     out, round_paths = [], []
@@ -189,15 +192,15 @@ def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list
              "verified_by": _text(ver.get("by")), "verified_at": _text(ver.get("at")),
              "layer": layer_of(d.rel), "frontmatter": raw, "body": body_of(text), "links": links}
         out.append(c)
-        if unverified(c, fm):
+        if unverified(c, fm, prof):
             round_paths.append(c["path"])
-    return out, round_paths, bad
+    return out, round_paths, bad, name
 
 
-def unverified(c: dict, fm: dict) -> bool:
-    """In the default round: a base/ concept in status draft that no person verified at its current generated.at, read
-    as VERIFIED_STALE reads it (human: actors only, the latest by time)."""
-    return (c["layer"] == BASE_DIR and c["status"] == "draft"
+def unverified(c: dict, fm: dict, prof: Resolved | None) -> bool:
+    """In the default round: a base/ concept in status draft, not the Conflict Log, that no person verified at its
+    current generated.at, read as VERIFIED_STALE reads it (human: actors only, the latest by time)."""
+    return (c["layer"] == BASE_DIR and c["status"] == "draft" and not _is(prof, concept_type(None, fm), "Conflict Log")
             and (last_human_verification(fm) is None or verified_stale(fm) is not None))
 
 
@@ -381,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"okf_viewer: SECRET_IN_BUNDLE {i['path']}: {i['message']}\n")
         return fail("the page's data leaves the machine, so a bundle lint finds a credential in is not built", 1)
     prof, notice = bundle_profile(root, sc)
-    concepts, default_round, bad = build(root, sc, prof)
+    concepts, default_round, bad, bundle = build(root, sc, prof)
     paths = {c["path"] for c in concepts}
     if args.round and args.paths:
         missing = [p for p in args.paths if p not in paths]
@@ -392,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         round_paths = default_round
     name, title = (args.round, args.round_title or args.round) if args.round else DEFAULT_ROUND
     commit, dirty = git_state(root)
-    data = {"commit": commit, "dirty": dirty, "built_at": now_iso(),
+    data = {"bundle": bundle, "commit": commit, "dirty": dirty, "built_at": now_iso(),
             "round": {"name": name, "title": title, "paths": round_paths}, "concepts": concepts}
     if notice:
         print(notice)
@@ -458,12 +461,13 @@ def test_builds_the_page_and_one_concept_per_file_lint_reads(tmp_path, capsys):
     out = tmp_path / "viewer"
     assert _run(b, out) == 0
     assert (out / "index.html").read_bytes() == TEMPLATE.read_bytes()
-    expected = sorted("/" + d.rel for d in scan_bundle(b).docs if d.path.name not in ("index.md", "log.md")
-                      and concept_type(None, d.frontmatter) != "Conflict Log")
+    expected = sorted("/" + d.rel for d in scan_bundle(b).docs if d.path.name not in ("index.md", "log.md"))
     assert [c["path"] for c in _data(out)["concepts"]] == expected
     c = _by_path(out)
     assert (c["/project.md"]["layer"], c["/base/terms/a.md"]["layer"], c["/fragments/2026-11-01-m.md"]["layer"]) == (
         "root", "base", "fragments")
+    assert (c["/conflict-log.md"]["type"], c["/conflict-log.md"]["layer"]) == ("Conflict Log", "root")
+    assert "/conflict-log.md" not in _data(out)["round"]["paths"]
     assert c["/project.md"]["body"] == "# Purpose\n\nSee [a](/base/terms/a.md).\n"
     assert c["/fragments/2026-11-01-m.md"]["distillation_status"] == "pending"
     assert c["/base/terms/a.md"]["generated_at"] == "2026-11-01T10:00:00Z"
@@ -538,7 +542,65 @@ def test_an_aliased_bundle_whose_profile_has_a_finding_still_resolves_its_aliase
     out = capsys.readouterr().out
     assert any(x.startswith("NOTICE the Domain Profile in force has ") for x in out.splitlines())
     c = _by_path(tmp_path / "v")
-    assert c["/base/terms/c.md"]["type"] == "Term" and "/conflict-log.md" not in c
+    assert c["/base/terms/c.md"]["type"] == "Term"
+    assert [x for x in _data(tmp_path / "v")["concepts"] if x["type"] == "Conflict Log"] == [c["/conflict-log.md"]]
+    assert c["/conflict-log.md"]["layer"] == "root"
+    assert c["/conflict-log.md"]["frontmatter"].startswith("tipo: Registro\n")
+    assert "/conflict-log.md" not in _data(tmp_path / "v")["round"]["paths"]
+
+
+def test_a_conflict_log_in_draft_under_base_is_never_in_the_default_round(tmp_path, capsys):
+    b = _bundle(tmp_path)
+    (b / "conflict-log.md").rename(b / "base" / "conflict-log.md")
+    (b / "base" / "profile.md").write_text(
+        "---\ntype: Domain Profile\ntitle: Profile\ndescription: d\naliases:\n  types: { Registro: Conflict Log }\n"
+        "generated: { by: human:a, at: 2026-11-01T10:00:00Z }\n---\n\n# What this bundle holds\n\nx\n", encoding="utf-8")
+    (b / "base" / "registro.md").write_text(_concept("Registro", "R"), encoding="utf-8")
+    assert _run(b, tmp_path / "v") == 0
+    c = _by_path(tmp_path / "v")
+    assert (c["/base/conflict-log.md"]["type"], c["/base/registro.md"]["type"]) == ("Conflict Log", "Conflict Log")
+    assert _data(tmp_path / "v")["round"]["paths"] == ["/base/terms/a.md"]
+
+
+def _named(tmp_path: Path, project: str | None) -> str:
+    b = _bundle(tmp_path)
+    b = b.rename(tmp_path / "acme-kb")
+    if project is None:
+        (b / "project.md").unlink()
+    else:
+        (b / "project.md").write_text(project, encoding="utf-8")
+    assert _run(b, tmp_path / "v") == 0
+    return _data(tmp_path / "v")["bundle"]
+
+
+def test_the_bundle_is_named_by_the_title_of_its_project(tmp_path, capsys):
+    assert _named(tmp_path, _concept("Project", "Demo <b>Payments</b>")) == "Demo <b>Payments</b>"
+
+
+def test_the_bundle_is_named_by_an_aliased_title_of_its_project(tmp_path, capsys):
+    b = _bundle(tmp_path)
+    (b / "base" / "profile.md").write_text(
+        "---\ntype: Domain Profile\ntitle: Profile\ndescription: d\naliases:\n  fields: { titulo: title }\n"
+        "generated: { by: human:a, at: 2026-11-01T10:00:00Z }\n---\n\n# What this bundle holds\n\nx\n", encoding="utf-8")
+    (b / "project.md").write_text(
+        "---\ntype: Project\ntitulo: Pagos Demo\ndescription: d\nstatus: draft\n"
+        "generated: { by: human:a, at: 2026-11-01T10:00:00Z }\n---\n\n# Purpose\n\nx\n", encoding="utf-8")
+    assert _run(b, tmp_path / "v") == 0
+    assert _data(tmp_path / "v")["bundle"] == "Pagos Demo"
+
+
+def test_the_bundle_is_named_by_its_directory_when_its_project_gives_no_title(tmp_path, capsys):
+    for n, project in enumerate((None, _concept("Project", "''"), _concept("Project", "42"), _concept("Project", "[a]"),
+                                 _concept("Project", "P").replace("title: P\n", ""), "# P\n\nNo frontmatter.\n",
+                                 "---\ntitle: [unclosed\n---\n\nx\n")):
+        assert _named(tmp_path / str(n), project) == "acme-kb", project
+
+
+def test_a_project_matched_by_okfignore_still_names_the_bundle(tmp_path, capsys):
+    b = _bundle(tmp_path).rename(tmp_path / "acme-kb")
+    (b / ".okfignore").write_text("project.md\n", encoding="utf-8")
+    assert _run(b, tmp_path / "v") == 0
+    assert "/project.md" in _by_path(tmp_path / "v") and _data(tmp_path / "v")["bundle"] == "P"
 
 
 def test_a_frontmatter_that_cannot_be_parsed_is_named_on_a_notice(tmp_path, capsys):
@@ -800,6 +862,36 @@ def test_the_template_reads_concepts_json_and_holds_no_data():
     assert 'fetch("concepts.json")' in page
     assert "<title>Knowledge Viewer</title>" in page
     assert '"concepts":' not in page and "generated_at\":" not in page
+
+
+def test_the_template_cites_sdr_0022_names_the_bundle_and_groups_the_round_by_type():
+    import re
+
+    page = TEMPLATE.read_text(encoding="utf-8")
+    assert "ADR-0033" not in page and "(SDR-0022)" in page
+    assert "knowledge/" not in page and "${esc(data.bundle)}" in page
+    assert not re.search(r"group-h\">(Policies|Decisions)<", page) and "/base/policies/" not in page
+    assert 'c.type || "Untyped"' in page.split('if (S.view === "round")')[1].split("} else if")[0]
+    assert unguarded_commits(page) == []
+    assert unguarded_commits(page.replace("data.commit ? ", "", 1))
+    assert unguarded_commits(page + "\n$('x').textContent = S.data.commit.slice(0, 7);\n")
+
+
+def unguarded_commits(page: str) -> list[str]:
+    """The lines of the page that read data.commit when it can be null: a use is guarded only as a ternary's condition
+    (`data.commit ? ...`), inside the true branch of that ternary on the same line (before its ` : `), or as a value
+    passed whole (`commit: S.data.commit,`)."""
+    import re
+
+    out = []
+    for line in page.splitlines():
+        for m in re.finditer(r"\b(?:S\.)?data\.commit\b", line):
+            after, before = line[m.end():], line[:m.start()]
+            cond = [g for g in re.finditer(r"\bdata\.commit \? ", before)]
+            inside = bool(cond) and " : " not in before[cond[-1].end():]
+            if not (re.match(r"\s*(\?|,)", after) or inside):
+                out.append(line.strip())
+    return out
 
 
 if __name__ == "__main__":

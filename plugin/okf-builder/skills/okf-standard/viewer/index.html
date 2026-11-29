@@ -110,7 +110,7 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
     </div>
     <div class="sub" id="who"></div>
   </header>
-  <div class="notice" id="rule">Confirming a concept records that you reviewed it as it stands at the commit and <span class="mono">generated.at</span> shown beside the verdict (ADR-0033). Claude applies your answers to the bundle only when you ask it to in a session, and skips any concept whose <span class="mono">generated.at</span> has changed since. When you don’t confirm one, you can say why or what should change; the comment is kept with your answer.</div>
+  <div class="notice" id="rule">Confirming a concept records that you reviewed it as it stands at the commit and <span class="mono">generated.at</span> shown beside the verdict (SDR-0022). Claude applies your answers to the bundle only when you ask it to in a session, and skips any concept whose <span class="mono">generated.at</span> has changed since. When you don’t confirm one, you can say why or what should change; the comment is kept with your answer.</div>
   <div class="notice warn" id="storeNote" hidden></div>
   <div class="desk">
     <aside class="pane ledger" aria-label="Concepts">
@@ -173,11 +173,13 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
     const all = S.data.concepts;
     let html = "";
     if (S.view === "round") {
-      const items = S.data.round.paths.map((p) => S.byPath.get(p)).filter(match);
-      const pol = items.filter((c) => c.path.startsWith("/base/policies/"));
-      const adr = items.filter((c) => !c.path.startsWith("/base/policies/"));
-      if (pol.length) html += `<div class="group-h">Policies</div>` + pol.map(itemHtml).join("");
-      if (adr.length) html += `<div class="group-h">Decisions</div>` + adr.map(itemHtml).join("");
+      const groups = new Map();
+      for (const c of S.data.round.paths.map((p) => S.byPath.get(p))) {
+        const key = c.type || "Untyped";
+        if (!groups.has(key)) groups.set(key, []);
+        if (match(c)) groups.get(key).push(c);
+      }
+      for (const [k, v] of groups) if (v.length) html += `<div class="group-h">${esc(k)}</div>` + v.map(itemHtml).join("");
     } else if (S.view === "fragments") {
       const frs = all.filter((c) => c.layer === "fragments" && match(c)).sort((a, b) => b.path.localeCompare(a.path));
       const pending = frs.filter((c) => c.distillation_status && c.distillation_status !== "distilled");
@@ -268,7 +270,7 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
     return `<section class="verdict" aria-label="Your verdict">
       <dl class="version">
         <dt>Bundle path</dt><dd>${esc(c.path)}</dd>
-        <dt>Commit</dt><dd>${esc(S.data.commit)}</dd>
+        <dt>Commit</dt><dd>${S.data.commit ? esc(S.data.commit) : "not in a git repository"}</dd>
         <dt>generated.at</dt><dd>${esc(c.generated_at || "—")}</dd>
         <dt>Written by</dt><dd>${esc(c.generated_by || "—")}</dd>
       </dl>
@@ -379,7 +381,8 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
   fetch("concepts.json").then((r) => r.json()).then((data) => {
     S.data = data;
     for (const c of data.concepts) { S.byPath.set(c.path, c); S.bySlug.set(slug(c.path), c.path); }
-    $("snapshot").innerHTML = `Bundle <span class="mono">knowledge/</span> at commit <span class="mono">${esc(data.commit.slice(0, 7))}</span>${data.dirty ? " (with uncommitted changes)" : ""} · ${data.concepts.length} concepts · built ${esc(fmtTime(data.built_at))}`;
+    const at = data.commit ? ` at commit <span class="mono">${esc(data.commit.slice(0, 7))}</span>${data.dirty ? " (with uncommitted changes)" : ""}` : ", not in a git repository";
+    $("snapshot").innerHTML = `${esc(data.bundle)}${at} · ${data.concepts.length} concepts · built ${esc(fmtTime(data.built_at))}`;
     route(); renderAll();
     connectStore();
   }).catch(() => { $("snapshot").textContent = "The bundle data could not be loaded."; $("list").innerHTML = `<div class="empty">concepts.json is missing from this page.</div>`; });
