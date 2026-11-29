@@ -903,36 +903,36 @@ def viewer_files(root: Path) -> list[str]:
 
 
 def viewer(tmp: Path) -> None:
-    """okf_viewer.py builds the page of this repository's knowledge/ and of the example bundle, its template byte for byte and one concept per file lint reads;
-    the Claude plugin ships the script and the template, the Microsoft 365 package and the Copilot pack leave both out,
+    """okf_viewer.py builds the page of this repository's knowledge/ and of the example bundle, its template byte for byte,
+    one concept per file lint reads, the Conflict Log among them, and each bundle named by its project's title; the Claude plugin ships the script and the template, the Microsoft 365 package and the Copilot pack leave both out,
     and the check finds either one planted back (ADR-0042 decision 6); okf-review runs a round with it inside one
     review page item; just viewer rewrites dist/viewer/ on a second run"""
     import zipfile
 
     sys.path.insert(0, str(ROOT / S))
     from okf_common import scan_bundle
-    from okf_lint import find_tree, profile_structure, Report
-    from okf_profile import concept_type, resolve_aliases
 
     head = run("git", "rev-parse", "HEAD").strip()
     template = ROOT / REF / "viewer" / "index.html"
-    for bundle in (Path("knowledge"), EX):
+    for bundle, name, conflict_logs in ((Path("knowledge"), "OKF Builder", ["/conflict-log.md"]),
+                                        (EX, "Demo Payments", [])):
         out = tmp / "viewer" / bundle.as_posix().replace("/", "-")
         uv(S / "okf_viewer.py", bundle, "--out", out)
         expect((out / "index.html").read_bytes() == template.read_bytes(), "the built index.html differs from the template")
         data = json.loads((out / "concepts.json").read_text(encoding="utf-8"))
         built = [c["path"] for c in data["concepts"]]
         sc = scan_bundle(ROOT / bundle)
-        tree = find_tree(ROOT / bundle, Report())
-        prof = profile_structure(ROOT / bundle, sc.docs, tree.domain if tree is not None else None)[0]
         docs = sorted("/" + d.rel for d in sc.docs
-                      if d.path.name not in ("index.md", "log.md") and isinstance(d.frontmatter, dict) and d.has_fm_block
-                      and concept_type(None, resolve_aliases(prof, d.frontmatter)) != "Conflict Log")
+                      if d.path.name not in ("index.md", "log.md") and isinstance(d.frontmatter, dict) and d.has_fm_block)
         expect(built == docs, f"{bundle}: concepts.json lists {len(built)} concepts, lint reads {len(docs)}")
+        logs = [c["path"] for c in data["concepts"] if c["type"] == "Conflict Log"]
+        expect(logs == conflict_logs, f"{bundle}: concepts.json holds the Conflict Logs {logs}, not {conflict_logs}")
+        expect(data["bundle"] == name, f"{bundle}: concepts.json names the bundle {data['bundle']!r}, not {name!r}")
         dirty = bool(run("git", "status", "--porcelain", "--", bundle).strip())
         expect((data["commit"], data["dirty"]) == (head, dirty),
                f"{bundle}: concepts.json names {data['commit']} dirty {data['dirty']}, git {head} dirty {dirty}")
-        print(f"{bundle}: {len(built)} concepts, commit {head[:7]}{' (dirty)' if dirty else ''}")
+        print(f"{bundle}: {data['bundle']}, {len(built)} concepts, Conflict Logs {logs}, commit {head[:7]}"
+              f"{' (dirty)' if dirty else ''}")
 
     run("just", "plugin")
     with zipfile.ZipFile(ROOT / "okf-builder.plugin") as zf:
