@@ -124,12 +124,45 @@ DECISION_NOTES = {
     "Consequences": "What changes for the reader. One line each: positive, accepted debt, follow-up.",
     "Related": "Links only, one per line.",
 }
-# Each concept template with its notes, section by section
-TEMPLATE_NOTES = {"decision.md": DECISION_NOTES, "adr.md": DECISION_NOTES}
+# Each entry of the guide's section 6, in its order, with the concept templates whose notes it gives
+GUIDE_ENTRIES = {
+    "Decision and Architecture Decision": ("decision.md", "adr.md"), "API": ("api.md",),
+    "Architecture View": ("architecture-view.md",), "Attested Computation": ("computation.md",),
+    "Metric": ("metric.md",), "Open Question": ("open-question.md",), "Playbook": ("playbook.md",),
+    "Policy": ("policy.md",), "Project": ("project.md",), "Reference": ("reference.md",), "Runbook": ("runbook.md",),
+    "System": ("system.md",), "Table": ("table.md",), "Term": ("term.md",),
+}
+# The heading of the guide's section that gives the notes of each type's template
+GUIDE_BY_TYPE = "## 6. By concept type"
 # The skills that write or verify a concept, each of which names the guide
 GUIDE_SKILLS = ("okf-capture", "okf-distill", "okf-review", "okf-standard")
 # A note: one {{...}} on a line of its own, with no "|" and no "}}" inside it
 NOTE_RE = re.compile(r"^\{\{((?:(?!\}\})[^|])*)\}\}$")
+# A line of a guide entry: the section's name in bold, then its note
+GUIDE_NOTE_RE = re.compile(r"^- \*\*([^*]+)\*\*: (.+)$")
+
+
+def guide_entries(path: Path) -> dict[str, dict[str, str]]:
+    """The entries of the guide's section 6, in order: each ### heading with its notes, section by section. An entry
+    runs to the next ### or ## heading or the end of the file; each of its lines is blank or one "- **<Section>**:
+    <note>" line, and no heading or section appears twice."""
+    lines = text(path).splitlines()
+    expect(lines.count(GUIDE_BY_TYPE) == 1, f"{path}: no single {GUIDE_BY_TYPE!r} heading")
+    entries: dict[str, dict[str, str]] = {}
+    current = None
+    for line in lines[lines.index(GUIDE_BY_TYPE) + 1:]:
+        if line.startswith("## "):
+            break
+        if line.startswith("### "):
+            current = line[4:]
+            expect(current not in entries, f"{path}: section 6 has the entry ### {current} twice")
+            entries[current] = {}
+        elif current is not None and line:
+            m = GUIDE_NOTE_RE.match(line)
+            expect(m, f"{path}: entry ### {current} has a line that is not '- **<Section>**: <note>': {line!r}")
+            expect(m.group(1) not in entries[current], f"{path}: entry ### {current} names # {m.group(1)} twice")
+            entries[current][m.group(1)] = m.group(2)
+    return entries
 
 
 def template_notes(path: Path, notes: dict[str, str]) -> None:
@@ -152,12 +185,27 @@ def template_notes(path: Path, notes: dict[str, str]) -> None:
 
 
 def writing_guide(tmp: Path) -> None:
-    """each concept template, in the plugin and in the root copy, has the pointer to OKF-WRITING-GUIDE.md and one note
-    per section equal to its expected text; okf-capture, okf-distill, okf-review and okf-standard name the guide"""
-    for name, notes in TEMPLATE_NOTES.items():
+    """OKF-WRITING-GUIDE.md's section 6 lists its 14 entries in order; each concept template, in the plugin and in the
+    root copy, has the pointer to the guide and one note per section equal to its guide entry's, decision.md and
+    adr.md also to DECISION_NOTES, and holds no {{ once each one-line placeholder is filled; okf-capture,
+    okf-distill, okf-review and okf-standard name the guide"""
+    entries = guide_entries(REF / "references" / GUIDE)
+    expect(list(entries) == list(GUIDE_ENTRIES),
+           f"{GUIDE}: section 6 has the entries {list(entries)}, expected {list(GUIDE_ENTRIES)}")
+    names = [name for files in GUIDE_ENTRIES.values() for name in files]
+    for path in (p for name in names for p in (REF / "templates" / name, Path("templates") / name)):
+        filled = re.sub(r"\{\{(.*?)\}\}", "Text.", text(path))
+        left = [line for line in filled.splitlines() if "{{" in line]
+        expect(not left, f"{path}: a placeholder or note is not on one line, so {{{{ is left once each one-line "
+                         f"placeholder is filled: {left}")
+    for name in GUIDE_ENTRIES["Decision and Architecture Decision"]:
         for path in (REF / "templates" / name, Path("templates") / name):
-            template_notes(path, notes)
-    print(f"{', '.join(TEMPLATE_NOTES)}: the pointer to the guide, and one note per section as expected")
+            template_notes(path, DECISION_NOTES)
+    for heading, files in GUIDE_ENTRIES.items():
+        for path in (p for name in files for p in (REF / "templates" / name, Path("templates") / name)):
+            template_notes(path, entries[heading])
+    print(f"{GUIDE}: section 6 lists {len(entries)} entries; {len(names)} templates: the pointer to the guide, and "
+          f"one note per section equal to the guide's (decision.md and adr.md also to DECISION_NOTES)")
     missing = [s for s in GUIDE_SKILLS if GUIDE not in text(PLUGIN / "skills" / s / "SKILL.md")]
     expect(not missing, f"SKILL.md does not name {GUIDE}: {', '.join(missing)}")
     print(f"{', '.join(GUIDE_SKILLS)} name {GUIDE}")

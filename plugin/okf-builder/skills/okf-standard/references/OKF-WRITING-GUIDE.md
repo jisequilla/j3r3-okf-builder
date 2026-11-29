@@ -88,3 +88,95 @@ Each entry gives the notes of a type's template, one per section.
 - **Alternatives considered**: One row per option really weighed, with the reason it lost in a phrase.
 - **Consequences**: What changes for the reader. One line each: positive, accepted debt, follow-up.
 - **Related**: Links only, one per line.
+
+### API
+
+- **Contract**: What the API is for and who calls it, in one paragraph, after the line that names the canonical specification. Not its operations and fields: they are in the specification.
+- **Main operations**: One row per operation a caller uses, with its method and path and its use in a phrase. Not every endpoint and parameter: the specification holds them.
+- **Authentication and authorization**: How a caller authenticates and which permission each operation needs, in one paragraph. Never a credential or a token itself.
+- **Examples**: One short call per common use, in the code block, with its response when it helps. A placeholder such as $TOKEN stands for every credential.
+- **Exposed by**: Links only, one per line: the system that serves the API.
+
+### Architecture View
+
+- **View**: One diagram, in the code block, at the view's level: context, containers, components or deployment. What each element does goes in Elements.
+- **Elements**: One row per element of the diagram, with its type, its responsibility in a phrase and a link to its concept. Not how the element works inside: that is in its own concept.
+- **Principles and constraints**: The rules the view keeps, one line each. Not why each rule was chosen: that is in the decisions under Related decisions.
+- **Related decisions**: Links only, one per line: the decisions that shape this view.
+
+### Attested Computation
+
+- **Computation**: The query or code that computes the result, in the code block, with each parameter named as the frontmatter declares it. Then a link to each metric it computes, one per line. Not what the metric means: that is in the metric.
+
+### Metric
+
+- **Definition**: The business definition, in one paragraph: numerator, denominator, granularity and filters. Then a link to the computation that computes it. Not the query: that is in the computation.
+- **Dimensions**: One line per dimension the metric is cut by, with what it splits in a phrase.
+- **Known pitfalls**: One line per way the metric is often misread or misused, with how to avoid it.
+
+### Open Question
+
+- **Question**: The question, in one or two sentences. Not a guess at the answer: what the team knows goes in What is known.
+- **Why it matters**: What the question holds up and what goes wrong while it is unanswered, in one paragraph. A link to each blocked concept.
+- **What is known**: What the team knows so far, one line per fact, each with its source. Not the discussion that brought it out: that is in the source fragment.
+- **Answer**: Left out while the question is open. Once it is answered, a summary of the answer in one or two sentences and a link to the concept that holds it. Once it is dropped, the reason in one sentence.
+
+### Playbook
+
+- **When to apply**: The situation that calls for this playbook, in one or two sentences. Not an incident on a system: that is a runbook.
+- **Prerequisites**: What must be in place before the first step, one line each: access, tools, approvals.
+- **Steps**: One numbered step per action, in order, each one sentence a reader can carry out.
+- **Expected result**: What the reader sees once the playbook has worked, in one or two sentences.
+- **Related**: Links only, one per line.
+
+### Policy
+
+- **Scope**: Who and what the policy applies to, and what it leaves out, in one paragraph.
+- **Rule**: One line per rule, each starting with MUST, MUST NOT or SHOULD. Not why the rule was chosen: that is in the normative document or the source fragment.
+- **Exceptions and exception process**: One line per standing exception. Then who grants a new exception and how to ask for it, in one or two sentences.
+- **Verification / controls**: One line per control: what checks compliance, how often, and who acts on a breach.
+- **Related**: Links only, one per line.
+
+### Project
+
+- **Purpose**: What problem the project solves and for whom, in one paragraph.
+- **Scope**: What the project covers and what it leaves out, one line each. Not the plan or the backlog: they live in the team's tracker.
+- **Team and ownership**: One row per role, with the person or team that holds it and how to reach them.
+- **Key links**: One row per resource the team works with, with its URL.
+- **Knowledge map**: Links only, one per line: the index of each typed directory of the bundle.
+
+### Reference
+
+- **Summary**: Your own synthesis of the external material, in one to three paragraphs, with the footnote to the original. Don't copy it verbatim.
+- **Key points for this project**: One line per point of the material that matters to this project, with what it changes here. Not a summary of the material: that is in Summary.
+
+### Runbook
+
+- **Trigger**: The alert, symptom or event that starts this runbook, in one or two sentences. A link to the system, /base/systems/<name>.md.
+- **Impact**: Who and what is affected while the trigger lasts, and how badly, in one paragraph.
+- **Diagnosis**: One numbered check per step, in order, each with what to look at and what its result means.
+- **Resolution steps**: One numbered step per action that restores service, each one sentence the person on call can carry out.
+- **Rollback**: How to undo the resolution steps when they make things worse, as numbered steps. When nothing can be undone, one sentence that says so.
+- **Escalation**: One row per level, with who to call and when.
+- **Post-incident**: What the team does once the incident is over, one line each, after the fixed line on log.md. Not the account of the incident: that goes in a fragment.
+
+### System
+
+- **Responsibility**: What the system does and what it doesn't do, in one paragraph. Not how it is built: that is in an Architecture View.
+- **Interfaces**: One row per interface the system exposes or consumes, with its counterpart, its protocol and a link to its contract. Not the operations of an API: they are in its API concept.
+- **Dependencies**: Links only, one per line: each dataset and system this one needs to run.
+- **Operation**: Where the system is operated from, one line each: its runbooks, dashboards and alerts, as links. Not the procedures: they are in the runbooks.
+- **Relevant configuration**: One row per variable that changes the system's behaviour, with its value in each environment. Never a secret's value.
+
+### Table
+
+- **Schema**: One row per column, with its type and what it holds in a phrase.
+- **Joins**: One line per table this one joins with: a link to it and the key. Not a whole query: that is in Examples.
+- **Partitioning and freshness**: The partition and the freshness the table guarantees, one line each.
+- **Examples**: One short query per common use, in the code block. Not a metric's sanctioned query: that is in its Attested Computation.
+
+### Term
+
+- **Definition**: The complete, unambiguous definition, in one paragraph. If the term means different things per area, one line per area.
+- **Synonyms and related terms**: The synonyms, and the terms it is easily confused with and how they differ, one line each.
+- **Where it appears**: Links only, one per line: each table column and API field that carries the term.
