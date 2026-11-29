@@ -1,5 +1,14 @@
 # Bundle history
 
+## 2026-11-29
+* **Verification**: [OKF writing guide](/base/references/okf-writing-guide.md), [OKF Builder](/project.md), [okf-builder plugin](/base/systems/plugin-okf-builder.md), [OKF scripts](/base/systems/scripts-okf.md) and [Knowledge architect](/base/roles/knowledge-architect.md) verified by human:jisequilla at `generated.at` 2026-11-29T23:23:40Z, in answer to five structured questions (SDR-0022); the OKF writing guide now `status: stable`; the questions and the answers kept in [2026-11-29 · Verification of the writing guide's Reference concept and four concepts that name the guide, in structured questions](/fragments/2026-11-29-verification-okf-eb5-4.md).
+* **Creation**: [2026-11-29 · Verification of the writing guide's Reference concept and four concepts that name the guide, in structured questions](/fragments/2026-11-29-verification-okf-eb5-4.md): the five structured questions and the owner's answers, confirmed.
+* **Creation**: [OKF writing guide](/base/references/okf-writing-guide.md): a Reference concept for `OKF-WRITING-GUIDE.md` in the okf-standard skill, which supports SDR-0028; written from the reference template, each section from its note (tracker item okf-eb5.4).
+* **Update**: [Knowledge architect](/base/roles/knowledge-architect.md): in the M365 agent package, `okf-capture`, `okf-distill`, `okf-review` and the pointer line of each template they carry name `OKF-WRITING-GUIDE.md`, which the package does not hold (tracker item okf-eb5.5).
+* **Update**: [OKF scripts](/base/systems/scripts-okf.md): the named steps of `build/checks.py` include the writing guide's section 6 against every concept template's notes, and the guide beside the standard in each package.
+* **Update**: [okf-builder plugin](/base/systems/plugin-okf-builder.md): okf-standard's references include the writing guide; okf-capture and okf-distill write each section from its note; okf-review has the person check each concept against the guide.
+* **Update**: [OKF Builder](/project.md): the References line names the writing guide.
+
 ## 2026-11-24
 * **Verification**: [SDR-0028: Each section of a concept holds only what its template's note says, how the concept was reached stays in its source fragment, and every concept follows eight style rules](/base/decisions/standard/SDR-0028-how-a-concept-is-written.md) verified by human:jisequilla at `generated.at` 2026-11-24T06:43:13Z, in answer to a structured question (SDR-0022), now `status: stable`; the question and the answer kept in [2026-11-24 · Verification of SDR-0028 in a structured question](/fragments/2026-11-24-verification-sdr-0028.md).
 * **Creation**: [2026-11-24 · Verification of SDR-0028 in a structured question](/fragments/2026-11-24-verification-sdr-0028.md): the structured question and the owner's answer, confirmed.

@@ -7,8 +7,8 @@ tags: [system, plugin, skills]
 status: stable
 owner: human:jisequilla
 runtime: agent-skills
-generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-15T21:48:55Z }
-verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:48Z }, { by: human:jisequilla, at: 2026-11-17T20:57:16Z }]
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-29T23:23:40Z }
+verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:48Z }, { by: human:jisequilla, at: 2026-11-17T20:57:16Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }]
 ---
 
 # Responsibility
@@ -19,12 +19,12 @@ Give any agent the instructions to create, maintain, validate, query and migrate
 
 | Skill | Typical triggers | Uses |
 |---|---|---|
-| okf-standard | "what is OKF", "which type do I use", "0.1 vs 0.2" | references/, templates/ |
+| okf-standard | "what is OKF", "which type do I use", "0.1 vs 0.2" | references/ (the standard, the [writing guide](/base/references/okf-writing-guide.md), the compatibility matrix, the upstream spec), templates/ |
 | okf-init | "initialize OKF", "create knowledge", "open the knowledge in Obsidian" | okf_init.py, okf_lint.py, okf_obsidian.py ([ADR-0032](/base/decisions/architecture/ADR-0032-obsidian-viewer-setup.md)) |
-| okf-capture | "document this decision", "create a runbook" | templates, okf_index.py, okf_lint.py, okf_migrate.py --file |
+| okf-capture | "document this decision", "create a runbook" | templates, each section written from its note following the writing guide, okf_index.py, okf_lint.py, okf_migrate.py --file |
 | okf-fragment | "capture this meeting", "save this transcript" | templates/fragment.md, okf_index.py, okf_lint.py, okf_migrate.py --file |
-| okf-distill | "distill this fragment", "what does this meeting change" | concept templates, templates/conflict-log.md, okf_index.py, okf_lint.py, okf_migrate.py --file, okf_projection.py --json |
-| okf-review | "double check", "resolve this conflict" | okf_index.py, okf_lint.py, okf_audit.py, okf_viewer.py and the page template in okf-standard/viewer/ for a round on the [Knowledge Viewer](/base/systems/knowledge-viewer.md) ([ADR-0042](/base/decisions/architecture/ADR-0042-knowledge-viewer.md); not in the Microsoft 365 package nor the Copilot pack, which carry a note in its place) |
+| okf-distill | "distill this fragment", "what does this meeting change" | concept templates, each section written from its note with okf-capture's rules, templates/conflict-log.md, okf_index.py, okf_lint.py, okf_migrate.py --file, okf_projection.py --json |
+| okf-review | "double check", "resolve this conflict" | the writing guide, against which the person checks each concept in a recorded verification, okf_index.py, okf_lint.py, okf_audit.py, okf_viewer.py and the page template in okf-standard/viewer/ for a round on the [Knowledge Viewer](/base/systems/knowledge-viewer.md) ([ADR-0042](/base/decisions/architecture/ADR-0042-knowledge-viewer.md); not in the Microsoft 365 package nor the Copilot pack, which carry a note in its place) |
 | okf-lint | "validate knowledge" | okf_lint.py, okf_profile.py |
 | okf-index | "regenerate indexes" | okf_index.py |
 | okf-ask | "why did we decide…?" | progressive reading of index.md |

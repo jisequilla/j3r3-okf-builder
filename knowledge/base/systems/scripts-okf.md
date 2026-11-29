@@ -7,8 +7,8 @@ tags: [system, scripts, python]
 status: stable
 owner: human:jisequilla
 runtime: uv
-generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-15T21:48:55Z }
-verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:54Z }, { by: human:jisequilla, at: 2026-11-11T22:45:26Z }, { by: human:jisequilla, at: 2026-11-12T22:36:32Z }, { by: human:jisequilla, at: 2026-11-13T05:58:42Z }, { by: human:jisequilla, at: 2026-11-14T11:04:51Z }, { by: human:jisequilla, at: 2026-11-14T13:20:25Z }, { by: human:jisequilla, at: 2026-11-14T17:40:47Z }, { by: human:jisequilla, at: 2026-11-14T21:57:34Z }, { by: human:jisequilla, at: 2026-11-15T04:56:35Z }, { by: human:jisequilla, at: 2026-11-15T05:10:56Z }, { by: human:jisequilla, at: 2026-11-15T15:29:41Z }, { by: human:jisequilla, at: 2026-11-17T20:57:01Z }]
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-29T23:23:40Z }
+verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:54Z }, { by: human:jisequilla, at: 2026-11-11T22:45:26Z }, { by: human:jisequilla, at: 2026-11-12T22:36:32Z }, { by: human:jisequilla, at: 2026-11-13T05:58:42Z }, { by: human:jisequilla, at: 2026-11-14T11:04:51Z }, { by: human:jisequilla, at: 2026-11-14T13:20:25Z }, { by: human:jisequilla, at: 2026-11-14T17:40:47Z }, { by: human:jisequilla, at: 2026-11-14T21:57:34Z }, { by: human:jisequilla, at: 2026-11-15T04:56:35Z }, { by: human:jisequilla, at: 2026-11-15T05:10:56Z }, { by: human:jisequilla, at: 2026-11-15T15:29:41Z }, { by: human:jisequilla, at: 2026-11-17T20:57:01Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }]
 ---
 
 # Responsibility
@@ -42,5 +42,5 @@ Without uv, `python3` works if PyYAML is installed; with neither, the scripts ex
 
 # Operation
 
-* Tests: each script carries its own, run with `--test`; `just test` runs them and then the cross-script checks, each a named step of `build/checks.py` (init 0.1/0.2, Google fixtures v0.1 and v0.2, migration round-trip, the exported packages, the dogfood state).
+* Tests: each script carries its own, run with `--test`; `just test` runs them and then the cross-script checks, each a named step of `build/checks.py` (init 0.1/0.2, the writing guide's section 6 against every concept template's notes, in the plugin and in the root copies, and the guide beside the standard in each package, Google fixtures v0.1 and v0.2, migration round-trip, the exported packages, the dogfood state).
 * Decisions: [ADR-0011](/base/decisions/architecture/ADR-0011-uv-pep723-scripts.md) (supersedes ADR-0006), [SDR-0004](/base/decisions/standard/SDR-0004-dual-support-v01-v02.md).
