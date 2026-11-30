@@ -166,20 +166,33 @@ def guide_entries(path: Path) -> dict[str, dict[str, str]]:
 
 
 def template_notes(path: Path, notes: dict[str, str]) -> None:
-    """The template has the guide's pointer once, as its first body line, and each # section exactly one note, the
-    line after its heading and a blank line, equal to its note in notes."""
-    body = text(path).split("---\n", 2)[2]
+    """The template has frontmatter, the guide's pointer once, as its first body line, and the # sections of notes, read
+    as lint reads headings (none inside a code fence or an HTML comment). Each section holds exactly one line that is
+    wholly a {{...}} placeholder outside a code fence, as lint reads one: its note, in its strict form, the line after
+    its heading and a blank line, followed by a blank line or the end of the section, and equal to its note in notes."""
+    sys.path.insert(0, str(ROOT / S))
+    from okf_common import PLACEHOLDER_RE, body_sections, scan_body, split_frontmatter
+
+    raw, body = split_frontmatter(text(path))
+    expect(raw is not None, f"{path}: no frontmatter: the template does not open with a '---' line closed by another")
     expect(text(path).count(GUIDE_POINTER) == 1 and body.startswith(f"\n{GUIDE_POINTER}\n\n# "),
            f"{path}: the pointer to the guide is not the one line between the frontmatter and the first heading")
     lines = body.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.startswith("# ")]
-    headings = [lines[i][2:] for i in starts]
+    scanned = scan_body(lines)
+    sections = [s for s in body_sections(lines) if s.level == 1]
+    headings = [s.title for s in sections]
     expect(headings == list(notes), f"{path}: sections {headings}, expected {list(notes)}")
-    for i, end in zip(starts, starts[1:] + [len(lines)]):
-        heading, section = lines[i][2:], lines[i + 1:end]
-        found = [line for line in section if NOTE_RE.match(line)]
-        expect(len(found) == 1 and section[:2] == ["", found[0]],
-               f"{path}: section # {heading} does not have exactly one note, after its heading and a blank line: {found}")
+    for s in sections:
+        heading, section = s.title, lines[s.line + 1:s.end]
+        found = [line for line, b in zip(section, scanned[s.line + 1:s.end])
+                 if not b.code and PLACEHOLDER_RE.fullmatch(b.text.strip())]
+        expect(len(found) == 1,
+               f"{path}: section # {heading} has {len(found)} lines that are wholly a placeholder, not one note: {found}")
+        expect(section[:2] == ["", found[0]] and NOTE_RE.match(found[0]),
+               f"{path}: section # {heading} does not have its note, with no indent, trailing space or '|', as the line "
+               f"after its heading and a blank line: {found[0]!r}")
+        expect(section[2:3] in ([], [""]),
+               f"{path}: section # {heading} has no blank line under its note: {section[2:3]}")
         got = NOTE_RE.match(found[0]).group(1)
         expect(got == notes[heading], f"{path}: section # {heading} has the note {got!r}, not {notes[heading]!r}")
 

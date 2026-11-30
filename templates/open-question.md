@@ -31,4 +31,4 @@ sources: []
 
 # Answer
 
-{{Left out while the question is open. Once it is answered, a summary of the answer in one or two sentences and a link to the concept that holds it. Once it is dropped, the reason in one sentence.}}
+{{Left out, with its heading, while the question is open or carried. Once it is answered, a summary of the answer in one or two sentences and a link to the concept that holds it. Once it is dropped, the reason in one sentence.}}
