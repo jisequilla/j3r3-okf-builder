@@ -4216,8 +4216,8 @@ def test_placeholder_left_is_silent_in_an_empty_section_code_comments_backticks_
         assert _left(k) == [], name
     k = _with_term(_bundle_30(_mkdir(tmp_path / "se")), _term(bodies["a section already SECTION_EMPTY"]))
     assert [i["code"] for i in lint(k)[0].items] == ["SECTION_EMPTY"]
-    k = _with_term(_bundle_30(_mkdir(tmp_path / "fm")), _term(fields='tags: ["{{tag}}"]\n'))
-    assert "{{tag}}" in (k / _TERM).read_text(encoding="utf-8") and _left(k) == []
+    k = _with_term(_bundle_30(_mkdir(tmp_path / "fm")), _term(fields="notes: >\n  {{later}}\n"))
+    assert "\n  {{later}}\n" in (k / _TERM).read_text(encoding="utf-8") and _left(k) == []
 
 
 def test_the_standard_and_the_okf_lint_skill_list_placeholder_left_beside_section_empty():
