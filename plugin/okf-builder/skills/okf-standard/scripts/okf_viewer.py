@@ -27,9 +27,9 @@ Usage:
   says so); frontmatter stays as written.
 - supersedes and superseded_by are always lists of text: [] when the key is absent or blank, one entry for a
   scalar, every entry of a list with its blank and null entries dropped. owner is text when written as a scalar and
-  a list of text when written as a list. The built-in profile types these keys as one path and one string, so lint
-  may flag a list (PROFILE_FIELD_TYPE); the viewer still shows each entry. A mapping or list inside a list is written
-  as JSON, never as a Python repr.
+  a list of text when written as a list; an owner written as a mapping is text, that mapping as JSON. The built-in
+  profile types these keys as one path and one string, so lint may flag a list (PROFILE_FIELD_TYPE); the viewer
+  still shows each entry. A mapping or list inside a list is written as JSON, never as a Python repr.
 - bundle is the title of the bundle's project.md, read as any concept's title is (aliases resolved); the bundle
   root's directory name when project.md is not one of the concepts (missing, with no frontmatter or one that cannot
   be parsed; .okfignore never leaves it out) or its title is no text (missing, blank, a number, a list).
@@ -136,8 +136,12 @@ def _items(v) -> list[str]:
 
 
 def _owner(v):
-    """owner as written: a scalar as _text shows it, a list as the list of its entries."""
-    return _items(v) if isinstance(v, list) else _text(v)
+    """owner as written: a scalar as _text shows it, a mapping as JSON text, a list as the list of its entries."""
+    if isinstance(v, list):
+        return _items(v)
+    if isinstance(v, dict):
+        return json.dumps(v, ensure_ascii=False, default=_text)
+    return _text(v)
 
 
 def _entry(v) -> dict:
@@ -529,6 +533,13 @@ def test_supersession_keys_are_lists_and_a_listed_owner_stays_a_list(tmp_path, c
     assert (a["supersedes"], a["superseded_by"], a["owner"]) == ([], [], None)
     assert all(isinstance(x["supersedes"], list) and isinstance(x["superseded_by"], list)
                and all(isinstance(v, str) for v in x["supersedes"] + x["superseded_by"]) for x in c.values())
+
+
+def test_an_owner_written_as_a_mapping_is_its_json_text(tmp_path, capsys):
+    b = _bundle(tmp_path)
+    (b / "base" / "terms" / "c.md").write_text(_concept("Term", "C", "owner: { team: risk }\n"), encoding="utf-8")
+    assert _run(b, tmp_path / "v") == 0
+    assert _by_path(tmp_path / "v")["/base/terms/c.md"]["owner"] == '{"team": "risk"}'
 
 
 def test_verified_as_a_list_gives_its_last_entry(tmp_path, capsys):
