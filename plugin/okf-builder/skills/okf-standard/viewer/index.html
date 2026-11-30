@@ -290,12 +290,23 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
     </section>`;
   }
 
+  function ownerText(owner) {
+    const v = Array.isArray(owner) ? owner.join(", ") : owner;
+    return v ? "owner " + v : "";
+  }
+
+  function supHtml(label, entries) {
+    return (entries || []).map((p) => S.byPath.has(p)
+      ? `${label} <a href="#${slug(p)}">${esc(p)}</a>`
+      : `${label} <span title="Names no concept of the bundle">${esc(p)}</span>`);
+  }
+
   function renderReader() {
     const c = S.current && S.byPath.get(S.current);
     if (!c) { $("reader").innerHTML = `<div class="empty">Pick a concept from the list. “This round” holds the ${S.data.round.paths.length} concepts of ${esc(S.data.round.name)}: ${esc(S.data.round.title.toLowerCase())}.</div>`; return; }
-    const chips = [c.type, c.status && `<span class="chip ${esc(c.status)}">${esc(c.status)}</span>`, c.decision_status, c.question_status, c.distillation_status, c.owner && "owner " + c.owner]
+    const chips = [c.type, c.status && `<span class="chip ${esc(c.status)}">${esc(c.status)}</span>`, c.decision_status, c.question_status, c.distillation_status, ownerText(c.owner)]
       .filter(Boolean).map((x) => x.startsWith("<span") ? x : `<span class="chip">${esc(x)}</span>`).join("");
-    const sup = [c.supersedes && `Supersedes <a href="#${slug(c.supersedes)}">${esc(c.supersedes)}</a>`, c.superseded_by && `Superseded by <a href="#${slug(c.superseded_by)}">${esc(c.superseded_by)}</a>`].filter(Boolean).join(" · ");
+    const sup = [...supHtml("Supersedes", c.supersedes), ...supHtml("Superseded by", c.superseded_by)].join(" · ");
     $("reader").innerHTML = `
       <div><div class="crumb">${esc(c.path)}</div><h2>${esc(c.title)}</h2></div>
       ${c.description ? `<p class="desc">${esc(c.description)}</p>` : ""}

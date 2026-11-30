@@ -25,6 +25,11 @@ Usage:
   lint uses, in order of first appearance, with no external, broken or non-concept target. The keys are read with
   the aliases of the Domain Profile lint has in force resolved, also when that profile has findings (one NOTICE line
   says so); frontmatter stays as written.
+- supersedes and superseded_by are always lists of text: [] when the key is absent or blank, one entry for a
+  scalar, every entry of a list with its blank and null entries dropped. owner is text when written as a scalar and
+  a list of text when written as a list. The built-in profile types these keys as one path and one string, so lint
+  may flag a list (PROFILE_FIELD_TYPE); the viewer still shows each entry. A mapping or list inside a list is written
+  as JSON, never as a Python repr.
 - bundle is the title of the bundle's project.md, read as any concept's title is (aliases resolved); the bundle
   root's directory name when project.md is not one of the concepts (missing, with no frontmatter or one that cannot
   be parsed; .okfignore never leaves it out) or its title is no text (missing, blank, a number, a list).
@@ -97,7 +102,8 @@ from okf_profile import Resolved, concept_type, is_a, resolve_aliases  # noqa: E
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "viewer" / "index.html"
 KEYS = ("type", "title", "description", "status", "decision_status", "question_status", "distillation_status",
-        "owner", "stale_after", "supersedes", "superseded_by")
+        "stale_after")
+PATH_LISTS = ("supersedes", "superseded_by")
 DEFAULT_ROUND = ("unverified", "Base concepts in draft, not verified at their current version")
 
 
@@ -112,6 +118,26 @@ def _text(v):
     if isinstance(v, _dt.date):
         return v.isoformat()
     return str(v)
+
+
+def _item(v) -> str | None:
+    """One entry of a list-valued key as text: None and blank text dropped, a scalar as _text shows it, a mapping
+    or a list as JSON; never a Python repr."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if isinstance(v, (dict, list)):
+        return json.dumps(v, ensure_ascii=False, default=_text)
+    return str(_text(v))
+
+
+def _items(v) -> list[str]:
+    """A key that may hold a list, as a list of text: [] when absent or blank, one entry for a scalar."""
+    return [x for x in map(_item, v if isinstance(v, list) else [v]) if x is not None]
+
+
+def _owner(v):
+    """owner as written: a scalar as _text shows it, a list as the list of its entries."""
+    return _items(v) if isinstance(v, list) else _text(v)
 
 
 def _entry(v) -> dict:
@@ -187,7 +213,8 @@ def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list
             if bp and bp not in links:
                 links.append(bp)
         gen, ver = _entry(fm.get("generated")), _entry(fm.get("verified"))
-        c = {"path": "/" + d.rel, **{k: _text(fm.get(k)) for k in KEYS},
+        c = {"path": "/" + d.rel, **{k: _text(fm.get(k)) for k in KEYS}, "owner": _owner(fm.get("owner")),
+             **{k: _items(fm.get(k)) for k in PATH_LISTS},
              "generated_by": _text(gen.get("by")), "generated_at": _text(gen.get("at")),
              "verified_by": _text(ver.get("by")), "verified_at": _text(ver.get("at")),
              "layer": layer_of(d.rel), "frontmatter": raw, "body": body_of(text), "links": links}
@@ -479,6 +506,29 @@ def test_links_hold_concept_paths_only(tmp_path, capsys):
     c = _by_path(tmp_path / "v")
     assert c["/base/terms/a.md"]["links"] == ["/base/terms/b.md", "/project.md"]
     assert c["/project.md"]["links"] == ["/base/terms/a.md"]
+
+
+def test_supersession_keys_are_lists_and_a_listed_owner_stays_a_list(tmp_path, capsys):
+    b = _bundle(tmp_path)
+    (b / "base" / "terms" / "c.md").write_text(_concept(
+        "Term", "C", "supersedes: [/base/terms/a.md, /base/terms/b.md]\nsuperseded_by: /base/terms/d.md\n"
+        "owner: [payments, 2026-11-01, '', null, 7, { team: risk }]\n"), encoding="utf-8")
+    (b / "base" / "terms" / "d.md").write_text(_concept(
+        "Term", "D", "supersedes: /base/terms/c.md\nsuperseded_by:\nowner: payments\n"), encoding="utf-8")
+    (b / "base" / "terms" / "e.md").write_text(_concept(
+        "Term", "E", "supersedes: [/base/terms/a.md, '', null, /elsewhere/x.md]\nsuperseded_by: ''\nowner: []\n"),
+        encoding="utf-8")
+    assert _run(b, tmp_path / "v") == 0
+    c = _by_path(tmp_path / "v")
+    assert (c["/base/terms/c.md"]["supersedes"], c["/base/terms/c.md"]["superseded_by"]) == (
+        ["/base/terms/a.md", "/base/terms/b.md"], ["/base/terms/d.md"])
+    assert c["/base/terms/c.md"]["owner"] == ["payments", "2026-11-01", "7", '{"team": "risk"}']
+    d, e, a = c["/base/terms/d.md"], c["/base/terms/e.md"], c["/base/terms/a.md"]
+    assert (d["supersedes"], d["superseded_by"], d["owner"]) == (["/base/terms/c.md"], [], "payments")
+    assert (e["supersedes"], e["superseded_by"], e["owner"]) == (["/base/terms/a.md", "/elsewhere/x.md"], [], [])
+    assert (a["supersedes"], a["superseded_by"], a["owner"]) == ([], [], None)
+    assert all(isinstance(x["supersedes"], list) and isinstance(x["superseded_by"], list)
+               and all(isinstance(v, str) for v in x["supersedes"] + x["superseded_by"]) for x in c.values())
 
 
 def test_verified_as_a_list_gives_its_last_entry(tmp_path, capsys):
@@ -875,6 +925,16 @@ def test_the_template_cites_sdr_0022_names_the_bundle_and_groups_the_round_by_ty
     assert unguarded_commits(page) == []
     assert unguarded_commits(page.replace("data.commit ? ", "", 1))
     assert unguarded_commits(page + "\n$('x').textContent = S.data.commit.slice(0, 7);\n")
+
+
+def test_the_template_links_each_supersession_entry_and_joins_an_owner_list():
+    page = TEMPLATE.read_text(encoding="utf-8")
+    assert "slug(c.supersedes)" not in page and "slug(c.superseded_by)" not in page
+    assert '...supHtml("Supersedes", c.supersedes), ...supHtml("Superseded by", c.superseded_by)' in page
+    sup = page.split("function supHtml(")[1].split("\n  }\n")[0]
+    assert "(entries || []).map((p) => S.byPath.has(p)" in sup and sup.count("${esc(p)}") == 2
+    assert '"owner " + c.owner' not in page and "ownerText(c.owner)" in page
+    assert 'Array.isArray(owner) ? owner.join(", ") : owner' in page.split("function ownerText(")[1].split("\n  }\n")[0]
 
 
 def unguarded_commits(page: str) -> list[str]:

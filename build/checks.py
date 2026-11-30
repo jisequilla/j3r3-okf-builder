@@ -1036,7 +1036,8 @@ def viewer_files(root: Path) -> list[str]:
 
 def viewer(tmp: Path) -> None:
     """okf_viewer.py builds the page of this repository's knowledge/ and of the example bundle, its template byte for byte,
-    one concept per file lint reads, the Conflict Log among them, and each bundle named by its project's title; the Claude plugin ships the script and the template, the Microsoft 365 package and the Copilot pack leave both out,
+    one concept per file lint reads, the Conflict Log among them, each bundle named by its project's title, supersedes and superseded_by lists of text
+    as the frontmatter holds them, each entry a concept of the bundle, and owner text, a list of text or null; the Claude plugin ships the script and the template, the Microsoft 365 package and the Copilot pack leave both out,
     and the check finds either one planted back (ADR-0042 decision 6); okf-review runs a round with it inside one
     review page item; just viewer rewrites dist/viewer/ on a second run"""
     import zipfile
@@ -1060,6 +1061,21 @@ def viewer(tmp: Path) -> None:
         logs = [c["path"] for c in data["concepts"] if c["type"] == "Conflict Log"]
         expect(logs == conflict_logs, f"{bundle}: concepts.json holds the Conflict Logs {logs}, not {conflict_logs}")
         expect(data["bundle"] == name, f"{bundle}: concepts.json names the bundle {data['bundle']!r}, not {name!r}")
+        fms = {"/" + d.rel: d.frontmatter for d in sc.docs if "/" + d.rel in docs}
+        for key in ("supersedes", "superseded_by"):
+            bad = [c["path"] for c in data["concepts"]
+                   if not isinstance(c[key], list) or not all(isinstance(x, str) for x in c[key])]
+            expect(not bad, f"{bundle}: concepts.json holds a {key} that is not a list of text: {bad}")
+            written = {p: [x for x in (v if isinstance(v, list) else [v]) if x is not None and str(x).strip()]
+                       for p, fm in fms.items() for v in [fm.get(key)]}
+            built_key = {c["path"]: c[key] for c in data["concepts"]}
+            expect(built_key == written, f"{bundle}: concepts.json's {key} differs from the frontmatter")
+            dead = sorted({x for v in built_key.values() for x in v} - set(built))
+            expect(not dead, f"{bundle}: {key} names no concept of the bundle: {dead}")
+            print(f"{bundle}: {key} {sum(map(len, built_key.values()))} entries, each a concept of the bundle")
+        owners = [c["owner"] for c in data["concepts"]]
+        expect(all(o is None or isinstance(o, str) or (isinstance(o, list) and all(isinstance(x, str) for x in o))
+                   for o in owners), f"{bundle}: concepts.json holds an owner that is neither text nor a list of text")
         dirty = bool(run("git", "status", "--porcelain", "--", bundle).strip())
         expect((data["commit"], data["dirty"]) == (head, dirty),
                f"{bundle}: concepts.json names {data['commit']} dirty {data['dirty']}, git {head} dirty {dirty}")
