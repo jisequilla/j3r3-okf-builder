@@ -1,5 +1,10 @@
 # Bundle history
 
+## 2026-11-30
+* **Verification**: [Knowledge Viewer](/base/systems/knowledge-viewer.md) verified again by human:jisequilla at `generated.at` 2026-11-30T22:25:44Z, in answer to a structured question (SDR-0022); the question and the answer kept in [2026-11-30 · Verification of the Knowledge Viewer concept after the page's four gaps were fixed, in a structured question](/fragments/2026-11-30-verification-okf-1lj-9.md).
+* **Creation**: [2026-11-30 · Verification of the Knowledge Viewer concept after the page's four gaps were fixed, in a structured question](/fragments/2026-11-30-verification-okf-1lj-9.md): the structured question and the owner's answer, confirmed.
+* **Update**: [Knowledge Viewer](/base/systems/knowledge-viewer.md) describes the page as pull request #145 left it (tracker item okf-1lj.9): the header names the bundle and says when it is not in a git repository, the notice cites SDR-0022, This round is grouped by type, Questions & conflicts lists the Conflict Log, `concepts.json` has the key `bundle` and keeps the Conflict Log, and what the page does not do yet no longer names those gaps.
+
 ## 2026-11-29
 * **Verification**: [OKF writing guide](/base/references/okf-writing-guide.md), [OKF Builder](/project.md), [okf-builder plugin](/base/systems/plugin-okf-builder.md), [OKF scripts](/base/systems/scripts-okf.md) and [Knowledge architect](/base/roles/knowledge-architect.md) verified by human:jisequilla at `generated.at` 2026-11-29T23:23:40Z, in answer to five structured questions (SDR-0022); the OKF writing guide now `status: stable`; the questions and the answers kept in [2026-11-29 · Verification of the writing guide's Reference concept and four concepts that name the guide, in structured questions](/fragments/2026-11-29-verification-okf-eb5-4.md).
 * **Creation**: [2026-11-29 · Verification of the writing guide's Reference concept and four concepts that name the guide, in structured questions](/fragments/2026-11-29-verification-okf-eb5-4.md): the five structured questions and the owner's answers, confirmed.
