@@ -73,6 +73,7 @@ The audit lists what the bundle is missing or gets wrong, one finding per item w
    | Cite | `FOOTNOTE_NO_SOURCE` |
    | Fix a link | `BROKEN_LINK`, `LINK_OUTSIDE` |
    | Fill a section | `SECTION_EMPTY` |
+   | Fill or delete a placeholder line | `PLACEHOLDER_LEFT`: replace the line with what it asks for, or delete it (the guide's pointer line and a note once its section is written are deleted); never invent people or facts |
    | Answer or drop a question | `QUESTION_REVIEW_DUE`, `QUESTION_NO_ANSWER` |
    | Other lint findings | every other code, with lint's message |
 
