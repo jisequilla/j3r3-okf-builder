@@ -13,7 +13,7 @@ generated: { by: {{actor}}, at: {{now}} }
 
 # Contract
 
-{{What the API is for and who calls it, in one paragraph, after the line that names the canonical specification. Not its operations and fields: they are in the specification.}}
+{{What the API is for and who calls it, in one paragraph, above the line that names the canonical specification. Not its operations and fields: they are in the specification.}}
 
 Canonical specification: `{{path_or_url}}`. This concept doesn't duplicate the contract; it summarizes semantics and usage.
 

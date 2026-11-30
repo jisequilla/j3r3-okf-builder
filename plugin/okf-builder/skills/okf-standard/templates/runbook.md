@@ -46,6 +46,6 @@ generated: { by: {{actor}}, at: {{now}} }
 
 # Post-incident
 
-{{What the team does once the incident is over, one line each, after the fixed line on log.md. Not the account of the incident: that goes in a fragment.}}
+{{What the team does once the incident is over, one line each, above the fixed line on log.md. Not the account of the incident: that goes in a fragment.}}
 
 - Record it in `log.md` and capture a decision if needed.

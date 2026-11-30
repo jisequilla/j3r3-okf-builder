@@ -3814,7 +3814,7 @@ def test_each_concept_template_left_unfilled_fires_section_empty(tmp_path):
 
     content = {"adr.md": {"# Alternatives considered"}, "decision.md": {"# Alternatives considered"}, "api.md": {"# Contract", "# Main operations", "# Examples"},
                "domain-profile.md": {"# Types", "## Client Meeting"},
-               "reference.md": {"# Summary", "# Key points for this project"},
+               "reference.md": {"# Key points for this project"},
                "architecture-view.md": {"# View", "# Elements"}, "computation.md": {"# Computation"},
                "conflict-log.md": {"# How it is used", "# Conflicts"}, "fragment.md": {"# Distillation"},
                "project.md": {"# Team and ownership", "# Key links", "# Knowledge map"},

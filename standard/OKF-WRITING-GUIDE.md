@@ -91,7 +91,7 @@ Each entry gives the notes of a type's template, one per section.
 
 ### API
 
-- **Contract**: What the API is for and who calls it, in one paragraph, after the line that names the canonical specification. Not its operations and fields: they are in the specification.
+- **Contract**: What the API is for and who calls it, in one paragraph, above the line that names the canonical specification. Not its operations and fields: they are in the specification.
 - **Main operations**: One row per operation a caller uses, with its method and path and its use in a phrase. Not every endpoint and parameter: the specification holds them.
 - **Authentication and authorization**: How a caller authenticates and which permission each operation needs, in one paragraph. Never a credential or a token itself.
 - **Examples**: One short call per common use, in the code block, with its response when it helps. A placeholder such as $TOKEN stands for every credential.
@@ -119,7 +119,7 @@ Each entry gives the notes of a type's template, one per section.
 - **Question**: The question, in one or two sentences. Not a guess at the answer: what the team knows goes in What is known.
 - **Why it matters**: What the question holds up and what goes wrong while it is unanswered, in one paragraph. A link to each blocked concept.
 - **What is known**: What the team knows so far, one line per fact, each with its source. Not the discussion that brought it out: that is in the source fragment.
-- **Answer**: Left out while the question is open. Once it is answered, a summary of the answer in one or two sentences and a link to the concept that holds it. Once it is dropped, the reason in one sentence.
+- **Answer**: Left out, with its heading, while the question is open or carried. Once it is answered, a summary of the answer in one or two sentences and a link to the concept that holds it. Once it is dropped, the reason in one sentence.
 
 ### Playbook
 
@@ -158,7 +158,7 @@ Each entry gives the notes of a type's template, one per section.
 - **Resolution steps**: One numbered step per action that restores service, each one sentence the person on call can carry out.
 - **Rollback**: How to undo the resolution steps when they make things worse, as numbered steps. When nothing can be undone, one sentence that says so.
 - **Escalation**: One row per level, with who to call and when.
-- **Post-incident**: What the team does once the incident is over, one line each, after the fixed line on log.md. Not the account of the incident: that goes in a fragment.
+- **Post-incident**: What the team does once the incident is over, one line each, above the fixed line on log.md. Not the account of the incident: that goes in a fragment.
 
 ### System
 
