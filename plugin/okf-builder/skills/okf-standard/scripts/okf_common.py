@@ -351,39 +351,57 @@ def _is_placeholder(text: str) -> bool:
     return bool(PLACEHOLDER_RE.fullmatch(text.strip()))
 
 
-def placeholder_line(line: str) -> bool:
-    """Template text left unfilled: a line whose whole text, or a list item whose whole text, is a {{...}}
-    placeholder; a list item whose text is '...' or ends with ': ...'; or a table row whose cells after the first
-    are all empty or {{...}} placeholders. A line with a link is never placeholder, nor is a table's separator row; a
-    header row is told apart by content_lines, which sees the next line."""
+def template_placeholder_line(line: str) -> bool:
+    """A template placeholder left unfilled: a line whose whole text, or a list item whose whole text, is a {{...}}
+    placeholder, or a table row whose cells after the first are all empty or {{...}} placeholders (PLACEHOLDER_LEFT in
+    okf_lint). A line with a link is never one, nor is a table's separator row; a header row is told apart by
+    placeholder_rows, which sees the next line."""
     if inline_links(line) or TABLE_SEP_RE.match(line):
         return False
     if _is_placeholder(line):
         return True
     m = LIST_ITEM_RE.match(line)
-    if m and (m.group(1) == "..." or m.group(1).endswith(": ...") or _is_placeholder(m.group(1))):
+    if m and _is_placeholder(m.group(1)):
         return True
     cells = table_cells(line)
     return cells is not None and len(cells) > 1 and all(not c or _is_placeholder(c) for c in cells[1:])
+
+
+def placeholder_line(line: str) -> bool:
+    """Template text left unfilled: a template placeholder (template_placeholder_line), or a list item whose text is
+    '...' or ends with ': ...'. A line with a link is never placeholder."""
+    if template_placeholder_line(line):
+        return True
+    m = None if inline_links(line) else LIST_ITEM_RE.match(line)
+    return bool(m and (m.group(1) == "..." or m.group(1).endswith(": ...")))
+
+
+def placeholder_rows(lines: list[str], test=placeholder_line) -> tuple[list[int], list[str]]:
+    """A stretch of a body read line by line, its parts inside HTML comments left out: the indexes of the lines test
+    calls placeholder text, and the lines that are content (neither blank, nor headings, nor placeholder text). A
+    table's header row and separator row are content, and so is each line of a code fence."""
+    scanned = scan_body(lines)
+    text = [b.text for b in scanned]
+    placeholders, content = [], []
+    for i, (line, b) in enumerate(zip(text, scanned)):
+        if b.code:
+            content.append(line)
+            continue
+        if not line.strip() or (not b.in_comment and HEADING_RE.match(line)):
+            continue
+        header = table_cells(line) is not None and i + 1 < len(text) and bool(TABLE_SEP_RE.match(text[i + 1]))
+        if not header and test(line):
+            placeholders.append(i)
+        else:
+            content.append(line)
+    return placeholders, content
 
 
 def content_lines(lines: list[str]) -> list[str]:
     """The lines of a stretch of a body that are content: neither blank, nor headings, nor placeholder text, once
     their parts inside HTML comments are left out. A table's header row and separator row are content, and so is
     each line of a code fence."""
-    scanned = scan_body(lines)
-    text = [b.text for b in scanned]
-    out = []
-    for i, (line, b) in enumerate(zip(text, scanned)):
-        if b.code:
-            out.append(line)
-            continue
-        if not line.strip() or (not b.in_comment and HEADING_RE.match(line)):
-            continue
-        header = table_cells(line) is not None and i + 1 < len(text) and bool(TABLE_SEP_RE.match(text[i + 1]))
-        if header or not placeholder_line(line):
-            out.append(line)
-    return out
+    return placeholder_rows(lines)[1]
 
 
 _ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")

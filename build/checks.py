@@ -296,8 +296,8 @@ def guide_planted(tmp: Path, skill: Path, name: str) -> None:
 
 
 def decision_template(tmp: Path) -> None:
-    """templates/decision.md filled in as DEC-0001 of a fresh bundle: no {{ left, its frontmatter whole, lint --strict
-    with no finding, and listed under # Decisions of base/decisions/index.md. That no text of a note or of the pointer
+    """templates/decision.md filled in as DEC-0001 of a fresh bundle: no {{ left and its empty Alternatives considered
+    row filled (PLACEHOLDER_LEFT), its frontmatter whole, lint --strict with no finding, and listed under # Decisions of base/decisions/index.md. That no text of a note or of the pointer
     is left is the writing-guide step's: it checks each one sits whole inside one {{...}}, which filling replaces"""
     k = tmp / "decision-template" / "knowledge"
     uv(S / "okf_init.py", "--root", k.parent, *INIT)
@@ -306,6 +306,7 @@ def decision_template(tmp: Path) -> None:
     filled = re.sub(r"\{\{(.*?)\}\}", lambda m: fill.get(m.group(1), "Text."), text(REF / "templates" / "decision.md"))
     expect("{{" not in filled, f"decision.md filled in still holds a placeholder:\n{filled}")
     rel = "base/decisions/DEC-0001-how-we-work.md"
+    filled = filled.replace("| | | | |", "| Every hour | Fresher data | Overloads the ledger | Peak load |")
     (k / rel).write_text(filled.replace(": ...", ": none."), encoding="utf-8")
     fm = yaml.safe_load(filled.split("---\n")[1])
     fm["generated"]["at"] = str(fm["generated"]["at"])
@@ -350,8 +351,8 @@ def migration(tmp: Path) -> None:
 
 
 def profile_migration(tmp: Path) -> None:
-    """profile migration knowledge/2.0→3.0 of the frozen fixture: 0 errors, and its 5 known warnings
-    (BROKEN_LINK and VERIFIED_STALE on ADR-0001, STALE, SECTION_EMPTY x2 on project.md)"""
+    """profile migration knowledge/2.0→3.0 of the frozen fixture: 0 errors, and its 10 known warnings
+    (BROKEN_LINK and VERIFIED_STALE on ADR-0001, STALE, SECTION_EMPTY x2 and PLACEHOLDER_LEFT x5 on project.md)"""
     p3 = tmp / "p3"
     uv(S / "okf_migrate.py", FIXTURES / "knowledge-2.0", "--profile", "knowledge/3.0", "--out", p3)
     lint(p3, zero_errors=True)
