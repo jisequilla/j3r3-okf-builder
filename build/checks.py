@@ -168,7 +168,8 @@ def guide_entries(path: Path) -> dict[str, dict[str, str]]:
 def template_notes(path: Path, notes: dict[str, str]) -> None:
     """The template has frontmatter, the guide's pointer once, as its first body line, and the # sections of notes, read
     as lint reads headings (none inside a code fence or an HTML comment). Each section holds exactly one line that is
-    wholly a {{...}} placeholder outside a code fence, as lint reads one: its note, in its strict form, the line after
+    wholly a {{...}} outside a code fence, as lint reads a placeholder or as NOTE_RE reads a note (which allows a lone
+    brace inside): its note, in its strict form, the line after
     its heading and a blank line, followed by a blank line or the end of the section, and equal to its note in notes."""
     sys.path.insert(0, str(ROOT / S))
     from okf_common import PLACEHOLDER_RE, body_sections, scan_body, split_frontmatter
@@ -185,7 +186,7 @@ def template_notes(path: Path, notes: dict[str, str]) -> None:
     for s in sections:
         heading, section = s.title, lines[s.line + 1:s.end]
         found = [line for line, b in zip(section, scanned[s.line + 1:s.end])
-                 if not b.code and PLACEHOLDER_RE.fullmatch(b.text.strip())]
+                 if not b.code and (PLACEHOLDER_RE.fullmatch(b.text.strip()) or NOTE_RE.match(b.text.strip()))]
         expect(len(found) == 1,
                f"{path}: section # {heading} has {len(found)} lines that are wholly a placeholder, not one note: {found}")
         expect(section[:2] == ["", found[0]] and NOTE_RE.match(found[0]),
