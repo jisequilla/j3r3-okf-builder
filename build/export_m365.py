@@ -26,8 +26,9 @@ Differences from the Claude plugin that this exporter resolves:
     description ≤ 1,000, one declarative agent per app. The Claude agent lists every skill it
     uses; build/m365-agent.json picks the M365 subset and the conversation starters (ADR-0017).
   - The declarative agent's 8 skills leave out okf-standard, so the agent package holds no OKF-WRITING-GUIDE.md: its
-    copies of the skills and templates say to write each section from the note in its template instead, and no file
-    of the package names the guide. The Cowork plugin and the standalone skills keep okf-standard and the guide.
+    copies of the skills and templates say to write each section from the note in its template instead, its okf-capture
+    carries the guide's eight style rules, read from the guide's section 2 at export, and no file of the package names
+    the guide. The Cowork plugin and the standalone skills keep okf-standard and the guide.
 
 Usage:
     python3 build/export_m365.py [--out dist/m365] [--developer "Name"] [--website URL]
@@ -177,9 +178,49 @@ AGENT_NO_GUIDE = {
         ("The person checks each concept against `(okf-standard skill) references/OKF-WRITING-GUIDE.md`: what each "
          "section holds and the eight style rules.",
          "The person checks each section of each concept against its note in the template of the concept's type, "
-         "which the skill that writes that type carries."),
+         "which the skill that writes that type carries, and checks each concept against the eight style rules, "
+         "which okf-capture in this package lists under its step 4."),
     ),
 }
+# The style rules reach the agent package's okf-capture from the guide's section 2 at export time: under step 4, after
+# AGENT_RULES_AFTER, the lead-in AGENT_RULES_LEAD and each rule line whole, indented by AGENT_RULE_INDENT
+GUIDE_RULE_RE = re.compile(r"^\d+\. \*\*.+\*\*$")
+AGENT_RULES_AFTER = ("   - Write each section from its note, the `{{...}}` line under its heading, and replace the note "
+                     "with the section's text.\n")
+AGENT_RULES_LEAD = "   - Every section follows these eight style rules:"
+AGENT_RULE_INDENT = "     "
+
+
+def style_rules(guide: Path) -> list[str]:
+    """The style rules of the guide's section 2, from its '## 2. ' heading to the next '## ' heading: each line that
+    is a numbered item at column zero with its text in bold, whole."""
+    lines = guide.read_text(encoding="utf-8").splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith("## 2. ")]
+    if len(starts) != 1:
+        raise SystemExit(f"{guide}: no single '## 2. ' heading to read the style rules from")
+    rules = []
+    for line in lines[starts[0] + 1:]:
+        if line.startswith("## "):
+            break
+        if GUIDE_RULE_RE.match(line):
+            rules.append(line)
+    if len(rules) != 8:
+        raise SystemExit(f"{guide}: section 2 holds {len(rules)} style rules, not eight: {rules}")
+    return rules
+
+
+def add_style_rules(skills: Path) -> None:
+    """The agent package's copy of okf-capture, under skills, with the guide's style rules under its step 4."""
+    md = skills / "okf-capture" / "SKILL.md"
+    if not md.is_file():
+        return
+    text = md.read_text(encoding="utf-8")
+    if text.count(AGENT_RULES_AFTER) != 1:
+        raise SystemExit(f"okf-capture: SKILL.md does not hold this line once, so the agent package cannot place the "
+                         f"style rules after it: {AGENT_RULES_AFTER!r}")
+    rules = style_rules(PLUGIN / "skills" / "okf-standard" / "references" / GUIDE)
+    block = "".join(f"{line}\n" for line in [AGENT_RULES_LEAD] + [AGENT_RULE_INDENT + rule for rule in rules])
+    md.write_text(text.replace(AGENT_RULES_AFTER, AGENT_RULES_AFTER + block), encoding="utf-8")
 
 
 def guide_named(root: Path) -> list[str]:
@@ -412,6 +453,7 @@ def build_agent_package(out: Path, built_skills: Path, base_manifest: dict) -> P
     for sk in agent["skills"]:
         shutil.copytree(built_skills / sk, apkg / "skills" / sk)
     strip_agent_guide(apkg / "skills")
+    add_style_rules(apkg / "skills")
     for icon in ("color.png", "outline.png"):
         if (built_skills.parent / icon).exists():
             shutil.copy2(built_skills.parent / icon, apkg / icon)

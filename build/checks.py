@@ -355,7 +355,8 @@ def m365(tmp: Path) -> None:
     stopping on okf_viewer planted; OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted
     copy, okf-standard's inventory block naming the guide, and the skills and standalone zips that write or verify a
     concept naming it; the agent package naming the guide nowhere, its okf-capture and templates writing each section
-    from its note, and the export stopping on the guide's name planted"""
+    from its note, its okf-capture carrying the guide's eight style rules and its okf-review saying where they are,
+    the check failing on a rule the package does not follow, and the export stopping on the guide's name planted"""
     run("python3", "build/export_m365.py")
     init, migrate, lint_skill = M365 / "okf-init" / "scripts", M365 / "okf-migrate" / "scripts", M365 / "okf-lint"
     root = tmp / "m365"
@@ -470,6 +471,7 @@ def m365(tmp: Path) -> None:
     print("exported okf-review: its review page item replaced by the note; dist/m365 names okf_viewer nowhere, and "
           "the export stops on okf_viewer planted in a skill, in okf-review outside that item or in the agent")
     _agent_without_guide(export_m365, tmp)
+    _agent_style_rules(export_m365, tmp)
 
 
 # The inventory block of the exported okf-standard SKILL.md, exactly: its references/ line names the guide
@@ -543,6 +545,126 @@ def _agent_without_guide(exporter, tmp: Path) -> None:
     _expect_refused(exporter, tmp, "m365-guide-skill", in_skill, word=GUIDE)
     _expect_refused(exporter, tmp, "m365-guide-agent", lambda plugin: None, agent=agent, word=GUIDE)
     print(f"the export stops on {GUIDE} planted in a skill of the agent package or in the agent")
+
+
+# A style rule in the guide's section 2: a numbered item at column zero, its text in bold
+GUIDE_RULE_RE = re.compile(r"^\d+\. \*\*.+\*\*$")
+# The agent package's okf-capture: the lead-in under step 4 and the indentation of the rule lines after it, exactly
+AGENT_RULES_LEAD = "   - Every section follows these eight style rules:"
+AGENT_RULE_INDENT = "     "
+# The agent package's okf-review sentence on what the person checks, exactly
+AGENT_REVIEW = ("The person checks each section of each concept against its note in the template of the concept's type, "
+                "which the skill that writes that type carries, and checks each concept against the eight style rules, "
+                "which okf-capture in this package lists under its step 4.")
+
+
+def guide_rules(guide: Path) -> list[str]:
+    """The style rules of the guide's section 2, from its '## 2. ' heading to the next '## ' heading: each line that
+    is a numbered item at column zero with its text in bold, whole."""
+    lines = (guide if guide.is_absolute() else ROOT / guide).read_text(encoding="utf-8").splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith("## 2. ")]
+    expect(len(starts) == 1, f"{_place(guide)}: no single '## 2. ' heading")
+    rules = []
+    for line in lines[starts[0] + 1:]:
+        if line.startswith("## "):
+            break
+        if GUIDE_RULE_RE.match(line):
+            rules.append(line)
+    expect(len(rules) == 8, f"{_place(guide)}: section 2 holds {len(rules)} style rules, not eight: {rules}")
+    return rules
+
+
+def agent_rules(guide: Path, capture: str, where: str) -> None:
+    """capture, the agent package's okf-capture SKILL.md, holds AGENT_RULES_LEAD once, and right after it the guide's
+    eight style rules in order, each indented by AGENT_RULE_INDENT and otherwise equal to its line in the guide's
+    section 2; a rule that differs or is missing fails naming the rule."""
+    rules = guide_rules(guide)
+    lines = capture.splitlines()
+    expect(lines.count(AGENT_RULES_LEAD) == 1, f"{where}: does not hold the lead-in {AGENT_RULES_LEAD!r} once")
+    held = []
+    for line in lines[lines.index(AGENT_RULES_LEAD) + 1:]:
+        if not line.startswith(AGENT_RULE_INDENT):
+            break
+        held.append(line[len(AGENT_RULE_INDENT):])
+    for i, rule in enumerate(rules):
+        got = held[i] if i < len(held) else None
+        expect(got == rule, f"{where}: the style rule {rule!r} is not rule line {i + 1} under the lead-in, which is {got!r}")
+    expect(len(held) == len(rules), f"{where}: holds {len(held)} lines under the lead-in, not the guide's {len(rules)} rules")
+
+
+def _agent_style_rules(exporter, tmp: Path) -> None:
+    """The agent package's okf-capture, in its directory and in its zip, carries the guide's eight style rules under
+    AGENT_RULES_LEAD, and its okf-review holds AGENT_REVIEW once; a rule edited in the guide reaches the package on the
+    next export; the check fails naming the rule when the guide changes a rule the package does not follow, when the
+    package holds seven, and when a planted exporter drops or alters a rule."""
+    import contextlib
+    import zipfile
+
+    guide = REF / "references" / GUIDE
+    rules = guide_rules(guide)
+    apkg = Path("dist/m365/agent-package")
+    capture = text(apkg / "skills" / "okf-capture" / "SKILL.md")
+    agent_rules(guide, capture, f"{apkg}/skills/okf-capture/SKILL.md")
+    zp = ROOT / "dist" / "m365" / "okf-knowledge-architect-m365.zip"
+    with zipfile.ZipFile(zp) as zf:
+        zipped = zf.read("skills/okf-capture/SKILL.md").decode("utf-8")
+        review = zf.read("skills/okf-review/SKILL.md").decode("utf-8")
+    agent_rules(guide, zipped, f"{_place(zp)}:skills/okf-capture/SKILL.md")
+    for where, md in ((f"{apkg}/skills/okf-review/SKILL.md", text(apkg / "skills" / "okf-review" / "SKILL.md")),
+                      (f"{_place(zp)}:skills/okf-review/SKILL.md", review)):
+        expect(md.count(AGENT_REVIEW) == 1, f"{where}: does not hold {AGENT_REVIEW!r} once")
+    print(f"the agent package's okf-capture carries the guide's {len(rules)} style rules under its step 4, in its "
+          "directory and its zip, and its okf-review says the person checks them there")
+
+    def refused(name: str, check, rule: str) -> None:
+        try:
+            check()
+        except Fail as e:
+            expect(rule in str(e), f"{name}: the check failed without naming the rule {rule!r}: {e}")
+        else:
+            raise Fail(f"agent_rules passes with {name}")
+
+    edited = rules[2].replace(".**", ", always.**")
+    expect(edited != rules[2], "no rule to edit")
+    plugin = tmp / "plugin-m365-rules"
+    shutil.copytree(ROOT / PLUGIN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
+    planted_guide = plugin / "skills" / "okf-standard" / "references" / GUIDE
+    planted_guide.write_text(planted_guide.read_text(encoding="utf-8").replace(rules[2] + "\n", edited + "\n", 1),
+                             encoding="utf-8")
+    refused("the guide changing a rule the package does not follow",
+            lambda: agent_rules(planted_guide, capture, "planted guide"), edited)
+    refused("the package holding seven rules",
+            lambda: agent_rules(guide, capture.replace(AGENT_RULE_INDENT + rules[4] + "\n", "", 1), "seven rules"),
+            rules[4])
+
+    def export(name: str) -> str:
+        out = tmp / f"out-m365-{name}"
+        with contextlib.redirect_stdout(io.StringIO()):
+            exporter.main(["--out", str(out)])
+        return text(out / "agent-package" / "skills" / "okf-capture" / "SKILL.md")
+
+    saved = exporter.PLUGIN
+    exporter.PLUGIN = plugin
+    try:
+        rebuilt = export("rules-edited")
+    finally:
+        exporter.PLUGIN = saved
+    agent_rules(planted_guide, rebuilt, "rebuilt from the edited guide")
+    expect(AGENT_RULE_INDENT + edited in rebuilt.splitlines(), f"the rebuilt package does not carry {edited!r}")
+    print(f"a rule edited in the guide reaches the package on the next export ({edited!r}); the check fails naming "
+          "the rule when the guide changes it and the package does not follow, and when the package holds seven")
+
+    read = exporter.style_rules
+    for name, planted, rule in (("dropped", lambda g: read(g)[:7], rules[7]),
+                                ("altered", lambda g: [r.replace("**", "**Always ", 1) if i == 0 else r
+                                                       for i, r in enumerate(read(g))], rules[0])):
+        exporter.style_rules = planted
+        try:
+            built = export(f"rule-{name}")
+        finally:
+            exporter.style_rules = read
+        refused(f"an exporter that {name} a rule", lambda: agent_rules(guide, built, f"rule {name}"), rule)
+    print("the check fails naming the rule on an exporter planted to drop a rule or alter one")
 
 
 # The notes that replace okf-review step 11's review page item in the M365 package and the Copilot pack, exactly
