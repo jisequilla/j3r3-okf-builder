@@ -90,6 +90,7 @@ from okf_common import (  # noqa: E402
     as_list,
     body_sections,
     content_lines,
+    placeholder_rows,
     declared_profile,
     extract_links,
     link_spans,
@@ -100,6 +101,7 @@ from okf_common import (  # noqa: E402
     resolve_link,
     root_frontmatter,
     table_cells,
+    template_placeholder_line,
     scan_body,
     scan_bundle,
     to_dt,
@@ -123,7 +125,7 @@ OKF_PROFILE_CODES = frozenset({
     "NAME_KEBAB", "NO_OKF_VERSION", "PROFILE_OKF_VERSION", "PROFILE_NO_INDEX", "PROFILE_NO_LOG", "PROFILE_NO_PROJECT",
     "PROFILE_PROJECT_TYPE", "PROFILE_NO_GENERATED", "PROFILE_NO_TIMESTAMP", "PROFILE_OUTSIDE_LAYER",
     "PROFILE_MANY_PROJECTS", "PROFILE_MANY_CONFLICT_LOGS",
-    "FRAGMENT_UNCITED", "SECTION_EMPTY", "VERIFIED_STALE",  # the mechanical audit checks (check_audit)
+    "FRAGMENT_UNCITED", "SECTION_EMPTY", "PLACEHOLDER_LEFT", "VERIFIED_STALE",  # the audit checks (check_audit)
     "FRAGMENT_MATERIAL_CHANGED", "FRAGMENT_NO_LEDGER", "LEDGER_GAP",
     "KIND_UNKNOWN", "KIND_NOT_HELD", "BAD_PARENT", "BAD_STATE", "BAD_CLOSED_AT", "CLOSED_LOOSE_END",  # rule 16
     "BAD_DEPENDS_ON"})
@@ -686,7 +688,8 @@ def check_layers(docs: list[Doc], rep: Report, prof: Resolved | None = None,
 
 
 # --------------------------------------------------------------------------
-# The mechanical audit checks (okf-flz.2): FRAGMENT_UNCITED, SECTION_EMPTY, VERIFIED_STALE, SECRET_IN_BUNDLE
+# The mechanical audit checks (okf-flz.2): FRAGMENT_UNCITED, SECTION_EMPTY, PLACEHOLDER_LEFT, VERIFIED_STALE,
+# SECRET_IN_BUNDLE
 # --------------------------------------------------------------------------
 # The body headings of each shipped template, by the type it writes (okf-standard/templates/); a test keeps them in
 # step with the templates, so lint needs no template beside it (the M365 okf-lint skill carries none).
@@ -735,22 +738,39 @@ def body_offset(path: Path) -> int:
     return 0
 
 
-def check_section_empty(doc: Doc, t: str, rep: Report) -> None:
+def check_section_empty(doc: Doc, t: str, rep: Report) -> list[tuple[int, int]]:
     """A body section whose heading is also one of its type's template (TEMPLATE_SECTIONS) and that holds no content
-    (content_lines: only blank lines, headings and placeholder text), up to the next heading of its level or higher."""
+    (content_lines: only blank lines, headings and placeholder text), up to the next heading of its level or higher.
+    The body lines each such section spans, as (first, end) indexes, heading excluded."""
     spec = TEMPLATE_SECTIONS.get(t)
     if spec is None:
-        return
+        return []
     tpl, heads = spec
     want = {h.lower() for h in heads}
     lines = doc.body.split("\n")
-    offset = None
+    offset, empty = None, []
     for s in body_sections(lines):
         if s.heading.lower() in want and not content_lines(lines[s.line + 1:s.end]):
             offset = body_offset(doc.path) if offset is None else offset
             n = offset + s.line + 1
             rep.add("WARN", "SECTION_EMPTY", doc.rel, f"section '{s.heading}' (line {n}) of the {tpl} template is empty "
                     "or holds only placeholder text: fill it, or remove it until its content is known", line=n)
+            empty.append((s.line + 1, s.end))
+    return empty
+
+
+def check_placeholder_left(doc: Doc, empty: list[tuple[int, int]], rep: Report) -> None:
+    """PLACEHOLDER_LEFT (SDR-0029): each body line that is wholly a {{...}} template placeholder
+    (template_placeholder_line), read as SECTION_EMPTY reads it, outside the sections that already drew SECTION_EMPTY
+    (empty, from check_section_empty)."""
+    offset = None
+    for i in placeholder_rows(doc.body.split("\n"), template_placeholder_line)[0]:
+        if any(a <= i < b for a, b in empty):
+            continue
+        offset = body_offset(doc.path) if offset is None else offset
+        n = offset + i + 1
+        rep.add("WARN", "PLACEHOLDER_LEFT", doc.rel, f"line {n} is template placeholder text left unfilled: fill it, "
+                "or delete it", line=n)
 
 
 def last_human_verification(fm: dict):
@@ -1029,12 +1049,14 @@ def check_material(doc: Doc, fm: dict, bundle: Path, rep: Report, nested: list[s
 def check_audit(docs: list[Doc], bundle: Path, prof: Resolved | None, rep: Report, layered: bool,
                 nested: list[str] = ()) -> None:
     """The okf-profile audit checks: SECTION_EMPTY, VERIFIED_STALE, FRAGMENT_MATERIAL_CHANGED, FRAGMENT_NO_LEDGER and
-    LEDGER_GAP per file, FRAGMENT_UNCITED across the bundle."""
+    LEDGER_GAP per concept, PLACEHOLDER_LEFT per file (reserved files and files without frontmatter included),
+    FRAGMENT_UNCITED across the bundle."""
     for d in docs:
         if d.is_reserved or not d.frontmatter:
+            check_placeholder_left(d, [], rep)
             continue
         fm = resolve_aliases(prof, d.frontmatter) if prof is not None else d.frontmatter
-        check_section_empty(d, template_type(prof, str(fm.get("type"))), rep)
+        check_placeholder_left(d, check_section_empty(d, template_type(prof, str(fm.get("type"))), rep), rep)
         check_verified_stale(d, fm, rep)
         if _is_fragment(fm, prof):
             check_material(d, fm, bundle, rep, nested)
@@ -2754,20 +2776,27 @@ def _fill_template(text: str) -> str:
     return re.sub(r"\{\{(.*?)\}\}", one, text)
 
 
-def _template_sweep(tmp_path) -> list[tuple] | None:
-    """Each concept template filled minimally, in its type's usual directory, in a 3.0 bundle with an empty
-    base/profile.md, and the Domain Profile template filled as the base/profile.md of another: every PROFILE_*
-    finding as (template, level, code, message). None when the templates are not beside this script."""
+def _fill_rows(text: str) -> str:
+    """Each empty cell of a template's table rows filled with a word, as a writer fills a row the template leaves
+    empty ('| Owner | | |'); header and separator rows have none."""
+    def row(line: str) -> str:
+        cells = table_cells(line)
+        if cells is None or TABLE_SEP_RE.match(line) or all(cells):
+            return line
+        return "| " + " | ".join(c or "demo" for c in cells) + " |"
+    return "\n".join(row(line) for line in text.split("\n"))
+
+
+def _templates_bundle(k: Path, fill=_fill_template) -> dict[str, str]:
+    """Each concept template written with fill into the 3.0 bundle k, in its type's usual directory: the template
+    of each path written."""
     templates = Path(__file__).resolve().parent.parent / "templates"
-    if not templates.is_dir():
-        return None
-    k = _profiled(tmp_path / "concepts", "")
     types = load_profile(k).types
     where = {}
     for tpl in sorted(templates.glob("*.md")):
         if tpl.name in ("log.md", "root-index.md", "domain-profile.md"):
             continue
-        text = _fill_template(tpl.read_text(encoding="utf-8"))
+        text = fill(tpl.read_text(encoding="utf-8"), tpl.name)
         t = re.search(r"^type: (.+)$", text, re.M).group(1).strip()
         d = (types[t].get("directory") or "/").strip("/")
         rel = "/".join(x for x in (d, _TEMPLATE_FILE.get(t, "demo.md")) if x)
@@ -2776,6 +2805,18 @@ def _template_sweep(tmp_path) -> list[tuple] | None:
         if rel not in ("project.md", "conflict-log.md"):
             _list_in_indexes(k, rel)
         where[rel] = tpl.name
+    return where
+
+
+def _template_sweep(tmp_path) -> list[tuple] | None:
+    """Each concept template filled minimally, in its type's usual directory, in a 3.0 bundle with an empty
+    base/profile.md, and the Domain Profile template filled as the base/profile.md of another: every PROFILE_*
+    finding as (template, level, code, message). None when the templates are not beside this script."""
+    templates = Path(__file__).resolve().parent.parent / "templates"
+    if not templates.is_dir():
+        return None
+    k = _profiled(tmp_path / "concepts", "")
+    where = _templates_bundle(k, lambda text, _: _fill_template(text))
     out = [(where.get(i["path"], i["path"]), i["level"], i["code"], i["message"])
            for i in lint(k)[0].items if i["code"].startswith("PROFILE_")]
     p = _profiled(tmp_path / "profile", "")
@@ -3352,8 +3393,8 @@ def test_every_okf_profile_code_names_the_okf_profile_layer(tmp_path):
     emitted = {"NAME_KEBAB", "NO_OKF_VERSION", "PROFILE_OKF_VERSION", "PROFILE_NO_INDEX", "PROFILE_NO_LOG",
                "PROFILE_NO_PROJECT", "PROFILE_PROJECT_TYPE", "PROFILE_NO_GENERATED", "PROFILE_NO_TIMESTAMP",
                "PROFILE_OUTSIDE_LAYER", "PROFILE_MANY_PROJECTS", "PROFILE_MANY_CONFLICT_LOGS",
-               "FRAGMENT_UNCITED", "SECTION_EMPTY", "VERIFIED_STALE", "FRAGMENT_MATERIAL_CHANGED",
-               "FRAGMENT_NO_LEDGER", "LEDGER_GAP", "KIND_UNKNOWN", "KIND_NOT_HELD", "BAD_PARENT", "BAD_STATE",
+               "FRAGMENT_UNCITED", "SECTION_EMPTY", "PLACEHOLDER_LEFT", "VERIFIED_STALE",
+               "FRAGMENT_MATERIAL_CHANGED", "FRAGMENT_NO_LEDGER", "LEDGER_GAP", "KIND_UNKNOWN", "KIND_NOT_HELD", "BAD_PARENT", "BAD_STATE",
                "BAD_CLOSED_AT", "CLOSED_LOOSE_END", "BAD_DEPENDS_ON"}
     assert emitted <= {i["code"] for i in items} and OKF_PROFILE_CODES == emitted
     assert {i["code"] for i in items if i["layer"] == "okf-profile"} == emitted
@@ -3421,10 +3462,12 @@ def _distilled_bundle(tmp_path) -> Path:
 
 
 def _audit_bundle(tmp_path) -> Path:
-    """A 3.0 bundle raising each okf-profile audit code once: an empty template section and a stale human
-    verification on a Term, and a distilled fragment no concept cites, whose ledger row has the old Concept '—'."""
+    """A 3.0 bundle raising each okf-profile audit code once: an empty template section, a placeholder left beside
+    content and a stale human verification on a Term, and a distilled fragment no concept cites, whose ledger row has
+    the old Concept '—'."""
     k = _ledger(_distilled_bundle(tmp_path), _GAP_ROW)
-    _write(k, _TERM, _term("# Definition\n\n{{One unambiguous sentence.}}\n",
+    _write(k, _TERM, _term("# Definition\n\n{{One unambiguous sentence.}}\n\n# Synonyms and related terms\n\n"
+                           "- Reimbursement.\n- {{One more synonym.}}\n",
                            "verified: { by: human:alice, at: 2026-10-30T18:00:00Z }\n"))
     return k
 
@@ -3437,7 +3480,8 @@ def test_the_audit_bundle_raises_each_audit_code_once_and_its_clean_twin_none(tm
     rep = lint(_audit_bundle(tmp_path / "a"))[0]
     assert sorted((i["level"], i["code"], i["path"], i["layer"]) for i in rep.items) == [
         ("WARN", "FRAGMENT_UNCITED", _FRAGMENT, "okf-profile"), ("WARN", "LEDGER_GAP", _FRAGMENT, "okf-profile"),
-        ("WARN", "SECTION_EMPTY", _TERM, "okf-profile"), ("WARN", "VERIFIED_STALE", _TERM, "okf-profile")]
+        ("WARN", "PLACEHOLDER_LEFT", _TERM, "okf-profile"), ("WARN", "SECTION_EMPTY", _TERM, "okf-profile"),
+        ("WARN", "VERIFIED_STALE", _TERM, "okf-profile")]
     k = _ledger(_distilled_bundle(tmp_path / "b"), _TERM_ROW)
     _write(k, _TERM, _term(f"# Definition\n\nA refund, see [the meeting]({_MEETING_LINK}).\n",
                            "verified: { by: human:alice, at: 2026-10-31T18:00:00Z }\n"))
@@ -3741,9 +3785,11 @@ def test_section_empty_does_not_fire_on_content_links_header_rows_filled_subsect
         "code": "# Definition\n\n```text\n...\n```\n",
         "a heading no template has": "# Definition\n\nA refund.\n\n# Notes\n\n{{later}}\n",
     }
+    left = {"a table header and empty rows": 13, "a heading no template has": 15}  # PLACEHOLDER_LEFT, not SECTION_EMPTY
     for n, (name, body) in enumerate(bodies.items()):
         k = _with_term(_bundle_30(_mkdir(tmp_path / str(n))), _term(body))
-        assert lint(k)[0].items == [], name
+        expected = [("PLACEHOLDER_LEFT", left[name])] if name in left else []
+        assert [(i["code"], i.get("line")) for i in lint(k)[0].items] == expected, name
 
 
 def test_section_empty_reads_project_md_and_a_local_type_as_the_type_it_extends(tmp_path):
@@ -3965,7 +4011,8 @@ def test_json_metrics_are_always_present_and_count_findings_trust_and_fragments(
     _with_term(k, _term(fields="verified: { by: process:ci, at: 2026-11-01T00:00:00Z }\n"), "base/domain/b.md")
     _with_term(k, _term(), "base/domain/c.md")
     m = _metrics(capsys, k)
-    assert m["count_per_code"] == {"FRAGMENT_UNCITED": 1, "LEDGER_GAP": 1, "SECTION_EMPTY": 1, "VERIFIED_STALE": 1}
+    assert m["count_per_code"] == {"FRAGMENT_UNCITED": 1, "LEDGER_GAP": 1, "PLACEHOLDER_LEFT": 1, "SECTION_EMPTY": 1,
+                                   "VERIFIED_STALE": 1}
     assert m["concepts_by_trust"] == {"unverified": 1, "machine-confirmed": 1, "human-reviewed": 1}
     assert m["fragments"] == {"by_status": {"distilled": 1}, "oldest_pending_days": None}
     assert "stale_after_cluster" not in m
@@ -4007,9 +4054,11 @@ def test_json_metrics_count_reported_findings_only_not_skipped_ones(tmp_path, ca
     index.write_text(index.read_text(encoding="utf-8").replace(PROFILE_30, "acme/knowledge-1.0"), encoding="utf-8")
     main([str(k), "--json"])
     data = json.loads(capsys.readouterr().out)
-    assert {i["code"] for i in data["skipped"]} >= {"FRAGMENT_UNCITED", "SECTION_EMPTY", "VERIFIED_STALE"}
+    assert {i["code"] for i in data["skipped"]} >= {"FRAGMENT_UNCITED", "SECTION_EMPTY", "PLACEHOLDER_LEFT",
+                                                    "VERIFIED_STALE"}
     assert data["metrics"]["count_per_code"] == dict(Counter(i["code"] for i in data["findings"]))
-    assert not set(data["metrics"]["count_per_code"]) & {"FRAGMENT_UNCITED", "SECTION_EMPTY", "VERIFIED_STALE"}
+    assert not set(data["metrics"]["count_per_code"]) & {"FRAGMENT_UNCITED", "SECTION_EMPTY", "PLACEHOLDER_LEFT",
+                                                         "VERIFIED_STALE"}
 
 
 # Fix round 1 of okf-flz.2 ------------------------------------------------------------------------------------------
@@ -4101,6 +4150,147 @@ def test_placeholder_line_is_a_whole_placeholder_not_one_in_code_or_after_a_doll
     rep = Report()
     check_section_empty(Doc(Path("t.md"), "t.md", {"type": "Term"}, body), "Term", rep)
     assert rep.items == []
+
+
+# PLACEHOLDER_LEFT (SDR-0029) ---------------------------------------------------------------------------------------
+def _left(k: Path) -> list[tuple]:
+    return [(i["path"], i["line"]) for i in lint(k)[0].items if i["code"] == "PLACEHOLDER_LEFT"]
+
+
+def test_template_placeholder_line_is_placeholder_line_without_the_three_dot_items():
+    from okf_common import placeholder_line, template_placeholder_line
+
+    for line in ("{{One unambiguous sentence.}}", "- {{item}}", "1. {{step}}", "| Board | {{board_url}} |",
+                 "| | | | {{a link to a system}} |", "| Owner | | |", "| | | | |"):
+        assert template_placeholder_line(line) and placeholder_line(line), line
+    for line in ("- ...", "2. ...", "- Includes: ...", "1. Check: ..."):
+        assert placeholder_line(line) and not template_placeholder_line(line), line
+    for line in ("|---|---|", "* {{System: [api](/base/apis/a.md)}}", "`{{x}}`", "${{ secrets.X }}", "A {{x}} here"):
+        assert not template_placeholder_line(line), line
+
+
+def test_placeholder_left_fires_once_per_left_line_and_names_it(tmp_path):
+    body = ("{{How to write this concept: the writing guide, in the okf-standard skill's references. Delete this "
+            "line.}}\n\n# Definition\n\nA refund.\n\n{{The complete, unambiguous definition, in one paragraph.}}\n\n"
+            "# Synonyms and related terms\n\n- Reimbursement.\n- {{one more}}\n\n# Where it appears\n\n"
+            "| Field | Where |\n|---|---|\n| amount | /base/data/a.md |\n| {{field}} | |\n| Owner | |\n")
+    k = _with_term(_bundle_30(_mkdir(tmp_path)), _term(body))
+    raw = (k / _TERM).read_text(encoding="utf-8").split("\n")
+    want = [raw.index(x) + 1 for x in (
+        "{{How to write this concept: the writing guide, in the okf-standard skill's references. Delete this line.}}",
+        "{{The complete, unambiguous definition, in one paragraph.}}", "- {{one more}}", "| {{field}} | |",
+        "| Owner | |")]
+    assert want == [9, 15, 20, 27, 28] and _left(k) == [(_TERM, n) for n in want]
+    found = [i for i in lint(k)[0].items if i["code"] == "PLACEHOLDER_LEFT"]
+    assert all(i["level"] == "WARN" and i["layer"] == "okf-profile" for i in found)
+    assert found[0]["message"] == "line 9 is template placeholder text left unfilled: fill it, or delete it"
+    assert len(lint(k)[0].items) == len(found)  # no SECTION_EMPTY: each section has content
+
+
+def test_placeholder_left_reads_reserved_files_fragments_files_without_frontmatter_and_knowledge_2_0(tmp_path):
+    for profile in (PROFILE_30, PROFILE_20):
+        k = _fragment_bundle(_mkdir(tmp_path / profile.replace("/", "-")), _FRAGMENT_FIELDS, profile=profile)
+        for rel in ("index.md", "log.md", "project.md", _FRAGMENT):
+            f = k / rel
+            f.write_text(f.read_text(encoding="utf-8").rstrip("\n") + "\n\n{{left}}\n", encoding="utf-8")
+        (k / "notes.md").write_text("# Notes\n\nText.\n\n{{left}}\n", encoding="utf-8")
+        want = sorted((rel, len((k / rel).read_text(encoding="utf-8").split("\n")) - 1)
+                      for rel in ("index.md", "log.md", "project.md", _FRAGMENT, "notes.md"))
+        assert sorted(_left(k)) == want, profile
+        assert "PLACEHOLDER_LEFT" not in {i["code"] for i in lint(k, profile=False)[0].items}, profile
+
+
+def test_placeholder_left_is_silent_in_an_empty_section_code_comments_backticks_dollar_and_frontmatter(tmp_path):
+    bodies = {
+        "a section already SECTION_EMPTY": "# Definition\n\n{{One unambiguous sentence.}}\n- {{more}}\n| A | |\n",
+        "a backtick span": "# Definition\n\nA refund.\n\n`{{ .Values.image.tag }}`\n",
+        "after a dollar": "# Definition\n\nA refund.\n\n${{ secrets.DEPLOY_KEY }}\n",
+        "a code fence": "# Definition\n\nA refund.\n\n```yaml\n{{later}}\n| A | |\n```\n",
+        "an HTML comment": "# Definition\n\nA refund.\n\n<!-- {{later}} -->\n<!--\n{{later}}\n-->\n",
+        "a header row": "# Definition\n\n| {{col}} | |\n|---|---|\n| amount | cents |\n",
+        "three-dot items": "# Definition\n\nA refund.\n\n- ...\n- Meaning: ...\n1. ...\n",
+        "a link": "# Definition\n\nA refund.\n\n* {{System: [api](/base/apis/a.md)}}\n",
+    }
+    for n, (name, body) in enumerate(bodies.items()):
+        k = _with_term(_bundle_30(_mkdir(tmp_path / str(n))), _term(body))
+        assert _left(k) == [], name
+    k = _with_term(_bundle_30(_mkdir(tmp_path / "se")), _term(bodies["a section already SECTION_EMPTY"]))
+    assert [i["code"] for i in lint(k)[0].items] == ["SECTION_EMPTY"]
+    k = _with_term(_bundle_30(_mkdir(tmp_path / "fm")), _term(fields='tags: ["{{tag}}"]\n'))
+    assert "{{tag}}" in (k / _TERM).read_text(encoding="utf-8") and _left(k) == []
+
+
+def test_the_standard_and_the_okf_lint_skill_list_placeholder_left_beside_section_empty():
+    import pytest
+
+    here = Path(__file__).resolve().parent.parent
+    std, skill = here / "references" / "OKF-STANDARD.md", here.parent / "okf-lint" / "SKILL.md"
+    if not std.is_file():
+        pytest.skip("okf-standard/references/OKF-STANDARD.md not beside this script")
+    s7 = std.read_text(encoding="utf-8").split("\n## 7.", 1)[1]
+    rows = [line for line in s7.splitlines() if line.startswith(("| `SECTION_EMPTY` |", "| `PLACEHOLDER_LEFT` |"))]
+    assert [r.split("|")[1:4] for r in rows] == [[" `SECTION_EMPTY` ", " warning ", " `okf-profile` "],
+                                                 [" `PLACEHOLDER_LEFT` ", " warning ", " `okf-profile` "]]
+    assert "SDR-0029" in rows[1] and "pointer line" in rows[1] and "`SECTION_EMPTY`" in rows[1]
+    assert "`PLACEHOLDER_LEFT`" in s7.split("| `okf-profile` | The OKF profile itself", 1)[1].split("\n", 1)[0]
+    if skill.is_file():
+        assert skill.read_text(encoding="utf-8").count("`PLACEHOLDER_LEFT`") >= 3  # layer list, audit checks, fix
+
+
+def _fill_all(text: str, _name: str = "") -> str:
+    return _fill_rows(_fill_template(text))
+
+
+def _fill_but(text: str, keep: int) -> str:
+    return "\n".join(line if i == keep else _fill_all(line) for i, line in enumerate(text.split("\n")))
+
+
+def _pointer(text: str) -> int | None:
+    return next((i for i, line in enumerate(text.split("\n"))
+                 if line.startswith("{{How to write this concept: ")), None)
+
+
+def _note_beside_content(text: str) -> int | None:
+    """The first section note of a template whose section keeps content once the rest is filled, so leaving it draws
+    PLACEHOLDER_LEFT and not SECTION_EMPTY; None when every note is alone in its section."""
+    from okf_common import template_placeholder_line
+
+    lines = text.split("\n")
+    start = next(i for i in range(1, len(lines)) if lines[i].strip() == "---") + 1
+    filled = [_fill_all(line) for line in lines]
+    for sec in body_sections(lines[start:]):
+        a, b = start + sec.line + 1, start + sec.end
+        for i in range(a, b):
+            if template_placeholder_line(lines[i]) and content_lines(filled[a:i] + filled[i + 1:b]):
+                return i
+    return None
+
+
+def test_placeholder_left_sweep_every_template_filled_draws_none_and_one_note_left_draws_one(tmp_path):
+    tdir = _templates_dir()
+    k = _profiled(tmp_path / "filled", "")
+    _templates_bundle(k, _fill_all)
+    assert _left(k) == []
+    k = _profiled(tmp_path / "braces-only", "")  # the rows a template leaves empty are left notes too
+    _templates_bundle(k, lambda text, _: _fill_template(text))
+    assert sorted(_left(k)) == [("base/decisions/DEC-0002-demo.md", 31),
+                                ("base/decisions/architecture/ADR-0002-demo.md", 31), ("base/systems/demo.md", 26),
+                                ("project.md", 30), ("project.md", 31), ("project.md", 40), ("project.md", 41),
+                                ("project.md", 42)]
+    pointers = {t.name: _pointer(t.read_text(encoding="utf-8")) for t in tdir.glob("*.md")}
+    pointers = {n: i for n, i in pointers.items() if i is not None}
+    assert len(pointers) == 15
+    k = _profiled(tmp_path / "pointer", "")
+    where = _templates_bundle(k, lambda text, name: _fill_but(text, pointers[name]) if name in pointers
+                              else _fill_all(text))
+    assert sorted(_left(k)) == sorted((rel, pointers[name] + 1) for rel, name in where.items() if name in pointers)
+    notes = {n: _note_beside_content((tdir / n).read_text(encoding="utf-8")) for n in pointers}
+    notes = {n: i for n, i in notes.items() if i is not None}
+    assert sorted(set(pointers) - set(notes)) == ["open-question.md", "playbook.md", "policy.md"]  # one note a section
+    k = _profiled(tmp_path / "note", "")
+    where = _templates_bundle(k, lambda text, name: _fill_but(text, notes[name]) if name in notes else _fill_all(text))
+    assert sorted(_left(k)) == sorted((rel, notes[name] + 1) for rel, name in where.items() if name in notes)
+    assert not [i for i in lint(k)[0].items if i["code"] == "SECTION_EMPTY" and where.get(i["path"]) in notes]
 
 
 def test_body_sections_skip_headings_in_html_comments_and_code_fences():
