@@ -1,5 +1,11 @@
 # Bundle history
 
+## 2026-12-01
+* **Verification**: [SDR-0030: An Open Question names where it arose by asked_in or by a sources entry, and lint warns QUESTION_NO_FIELD for asked_in only when it has neither](/base/decisions/standard/SDR-0030-open-question-origin.md) verified by human:jisequilla at `generated.at` 2026-12-01T02:35:29Z, in answer to a structured question (SDR-0022), now `status: stable`; the question and the answer kept in [2026-12-01 · Verification of SDR-0030 in a structured question](/fragments/2026-12-01-verification-sdr-0030.md).
+* **Creation**: [2026-12-01 · Verification of SDR-0030 in a structured question](/fragments/2026-12-01-verification-sdr-0030.md): the structured question and the owner's answer.
+* **Creation**: [SDR-0030: An Open Question names where it arose by asked_in or by a sources entry, and lint warns QUESTION_NO_FIELD for asked_in only when it has neither](/base/decisions/standard/SDR-0030-open-question-origin.md), accepted, distilled from [2026-12-01 · Where an Open Question names its origin, the owner's answer](/fragments/2026-12-01-open-question-asked-in.md); decided by human:jisequilla in answer to a structured question (tracker item okf-oa2); supersedes nothing, and SDR-0014 decision 6 stands.
+* **Creation**: [2026-12-01 · Where an Open Question names its origin, the owner's answer](/fragments/2026-12-01-open-question-asked-in.md): the owner's answer of 2026-12-01 in the router session, with every option offered, distilled into SDR-0030.
+
 ## 2026-11-30
 * **Verification**: [Knowledge architect](/base/roles/knowledge-architect.md) and [Platform package exporters](/base/systems/exporters.md) verified again by human:jisequilla at `generated.at` 2026-11-30T23:26:41Z, in answer to two structured questions (SDR-0022); the questions and the answers kept in [2026-11-30 · Verification of the Knowledge architect and exporters concepts after the M365 agent package carried the style rules, in structured questions](/fragments/2026-11-30-verification-okf-eb5-7.md).
 * **Creation**: [2026-11-30 · Verification of the Knowledge architect and exporters concepts after the M365 agent package carried the style rules, in structured questions](/fragments/2026-11-30-verification-okf-eb5-7.md): the two structured questions and the owner's answers, confirmed.
