@@ -2753,21 +2753,26 @@ def test_mask_secrets():
     assert mask_secrets("short abcdef0123 ok") == "short abcdef0123 ok"
 
 
-_TEMPLATE_FILL = {"actor": "okf-builder/test", "now": "2026-11-02T12:00:00Z", "iso_date": "2999-01-01",
-                  "YYYY-MM-DD": "2999-01-01", "date": "2026-11-02", "occurred_at": "2026-11-02",
+_TEMPLATE_FILL = {"actor": "okf-builder/test", "now": "2026-11-02T12:00:00Z", "date": "2026-11-02", "occurred_at": "2026-11-02",
                   "participants": "human:ann", "owner": "ann", "team": "payments", "nnnn": "0002",
                   "fragment_file": "2026-11-02-demo.md"}
 _TEMPLATE_FILE = {"Project": "project.md", "Conflict Log": "conflict-log.md", "Decision": "DEC-0002-demo.md",
                   "Architecture Decision": "ADR-0002-demo.md", "Knowledge Fragment": "2026-11-02-demo.md"}
 
 
+_DATE_FORM_RE = re.compile(r"YYYY-MM-DD(T\d\d:\d\d:\d\dZ)?")
+
+
 def _fill_template(text: str) -> str:
-    """A template with each {{placeholder}} filled minimally: a known name its value, a choice its first option,
-    a URL a URL, anything else a word."""
+    """A template with each {{placeholder}} filled minimally: a known name its value, a placeholder that shows a
+    date form ({{YYYY-MM-DD}}, {{YYYY-MM-DDT00:00:00Z}}) a value of that form, a choice its first option, a URL a
+    URL, anything else a word."""
     def one(m) -> str:
         inner = m.group(1).strip()
         if inner in _TEMPLATE_FILL:
             return _TEMPLATE_FILL[inner]
+        if _DATE_FORM_RE.fullmatch(inner):
+            return inner.replace("YYYY", "2999").replace("MM", "01").replace("DD", "01")
         if ":" in inner and "|" in inner:
             inner = inner.split(":", 1)[1].strip()
         if "|" in inner:
@@ -2835,6 +2840,24 @@ def test_every_template_lints_against_the_builtin_profile_with_no_profile_findin
     found = _template_sweep(tmp_path)
     if found is None:
         pytest.skip("templates/ not beside this script")
+    assert found == []
+
+
+def test_every_date_placeholder_filled_in_the_form_it_shows_draws_no_bad_iso(tmp_path):
+    """Each concept template with each placeholder that shows a date form filled with a value of that form, a date
+    for {{YYYY-MM-DD}} and an instant for {{YYYY-MM-DDT00:00:00Z}}, draws no BAD_ISO."""
+    import pytest
+
+    templates = Path(__file__).resolve().parent.parent / "templates"
+    if not templates.is_dir():
+        pytest.skip("templates/ not beside this script")
+    dated = [t.name for t in sorted(templates.glob("*.md"))
+             if re.search(r"^[^#\n]*\{\{YYYY-MM-DD", t.read_text(encoding="utf-8"), re.M)]
+    assert dated, "no template writes a date-form placeholder"
+    k = _profiled(tmp_path, "")
+    where = _templates_bundle(k, lambda text, _: _fill_template(text))
+    assert set(dated) <= set(where.values())
+    found = sorted((where.get(i["path"], i["path"]), i["message"]) for i in lint(k)[0].items if i["code"] == "BAD_ISO")
     assert found == []
 
 

@@ -12,7 +12,7 @@ executor:
   receipt: [job_id, executed_sql, result]
 attester:
   resource: /base/references/attesters/{{sql_equality}}.py
-stale_after: {{iso_date}}
+stale_after: {{YYYY-MM-DDT00:00:00Z}}
 generated: { by: {{actor}}, at: {{now}} }
 sources: []
 ---
