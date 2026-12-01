@@ -205,7 +205,7 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
       html += `<div class="group-h">Open questions · ${qs.filter((c) => c.question_status === "open").length} open</div>` + (qs.length ? qs.map(itemHtml).join("") : `<div class="empty">No open questions in the bundle.</div>`);
       html += `<div class="group-h">Conflict Log</div>` + (log.length ? log.map(itemHtml).join("") : `<div class="empty">No Conflict Log.</div>`);
     }
-    $("list").innerHTML = html || `<div class="empty">Nothing matches “${esc(q)}”.</div>`;
+    $("list").innerHTML = html || (q ? `<div class="empty">Nothing matches “${esc(q)}”.</div>` : `<div class="empty">No concepts in this view.</div>`);
   }
 
   function resolveLink(fromPath, href) {
@@ -253,7 +253,7 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
     const inRound = S.data.round.paths.includes(c.path);
     const a = S.answers.get(c.path);
     const st = answerState(c);
-    const verifiable = c.layer === "base" || c.type === "Project";
+    const verifiable = (c.layer === "base" || c.type === "Project") && c.type !== "Conflict Log";
     const canAnswer = S.storeReady && S.owner && !S.saving && verifiable && c.status !== "deprecated";
     let status = "";
     if (c.verified_by) status = `Verified by ${esc(c.verified_by)} at ${esc(fmtTime(c.verified_at))}.`;

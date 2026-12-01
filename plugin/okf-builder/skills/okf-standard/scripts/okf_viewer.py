@@ -49,7 +49,11 @@ not verified (SDR-0022 decision 3). It takes none of --out, --round, --round-tit
 - Input: a JSON file holding a list of answer objects, or a directory of `<doc_id>.json` files, one answer object
   each, as the platform's database export writes them. An answer: {path, commit, generated_at, choice (confirmed |
   not_confirmed), answered_at, by, page_built_at, round, comment?, commented_at?}, plus the store's `id` and
-  `version` when the list carries them; in a directory, `id` defaults to the file name without `.json`.
+  `version` when the list carries them. In a directory, `version` is read from inside each object and `id` defaults to
+  the file name without `.json`; the platform's directory export writes '@' where the store's document id has '~~'
+  (base@systems@x.md.json for base~~systems~~x.md), so that id is the file's, not the store's. Rows match an answer to its
+  concept by its path, never by its id. An input that holds no answer (an empty list, a directory with no *.json
+  file) gives one NOTICE line, `NOTICE <input>: 0 answers read`, and no row.
 - One row per answer, newest first by answered_at; an answer is listed when its answered_at or its commented_at is
   later than --since (the page keeps answered_at when a comment is added later). The path checks come first, then
   the version, then the choice:
@@ -57,7 +61,7 @@ not verified (SDR-0022 decision 3). It takes none of --out, --round, --round-tit
   NOT_VERIFIABLE  a fragment, the Conflict Log or a concept in status deprecated;
   STALE           generated_at is not the concept's current generated.at, whatever the choice: ask again;
   NOT_CONFIRMED   not_confirmed at the current version, with the comment verbatim ("" when none);
-  ALREADY         confirmed at the current version, and a verified entry by a human: actor is at answered_at;
+  ALREADY         confirmed at the current version, and a verified entry by a human: actor is at or after answered_at;
   APPLY           confirmed at the current version, not yet applied.
   Times compare as times, never as text. The keys are read with the aliases of the Domain Profile in force, as the
   build reads them. A concept at the root (project.md) or the Domain Profile is checked as a base/ concept is.
@@ -303,9 +307,9 @@ def classify(rel: str | None, fm: dict | None, answer: dict, prof: Resolved | No
     if answer["choice"] == "not_confirmed":
         return "NOT_CONFIRMED", "not confirmed: propose what the comment asks, never apply it unasked"
     at = to_dt(answer["answered_at"])
-    if any(isinstance(v, dict) and str(v.get("by") or "").startswith("human:") and to_dt(v.get("at")) == at
-           for v in as_list(fm.get("verified"))):
-        return "ALREADY", "a person's verified entry is already at answered_at"
+    if any(isinstance(v, dict) and str(v.get("by") or "").startswith("human:") and (t := to_dt(v.get("at"))) is not None
+           and t >= at for v in as_list(fm.get("verified"))):
+        return "ALREADY", "a person's verified entry is already at or after answered_at"
     return "APPLY", "confirmed at the current version"
 
 
@@ -357,6 +361,8 @@ def answers_mode(root: Path, src: Path, since_arg: str | None, as_json: bool, fa
         answers = read_answers(src)
     except ValueError as e:
         return fail(str(e))
+    if not answers:
+        sys.stderr.write(f"NOTICE {src}: 0 answers read\n")
     sc = scan_bundle(root)
     prof, notice = bundle_profile(root, sc)
     if notice:
@@ -815,6 +821,56 @@ def test_answers_give_one_row_of_each_kind_newest_first_and_leave_the_bundle_as_
     assert _tree(b) == before
 
 
+def test_no_answers_read_gives_one_notice_line_and_exit_0(tmp_path, capsys):
+    b = _bundle(tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    export = tmp_path / "export"
+    (export / "answers").mkdir(parents=True)
+    (export / "answers" / "base~terms~a.md.json").write_text(
+        json.dumps(_answer("/base/terms/a.md", GEN, "2026-11-10T10:00:00Z")), encoding="utf-8")
+    listed = tmp_path / "none.json"
+    listed.write_text("[]", encoding="utf-8")
+    for src in (empty, export, listed):
+        for extra, out in (([], ""), (["--json"], "[]\n")):
+            capsys.readouterr()
+            assert main([str(b), "--answers", str(src), *extra]) == 0, (src, extra)
+            assert capsys.readouterr() == (out, f"NOTICE {src}: 0 answers read\n"), (src, extra)
+    capsys.readouterr()
+    assert main([str(b), "--answers", str(export / "answers")]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_a_confirmation_is_already_only_after_a_person_verified_at_or_after_it(tmp_path, capsys):
+    b = _bundle(tmp_path)
+    (b / "base" / "terms" / "b.md").unlink()
+    at = "2026-11-10T10:00:00Z"
+    _base_term(b, "machine", GEN, "[{ by: okf-builder/m, at: 2026-11-10T10:00:00Z }]")
+    _base_term(b, "later", GEN, "[{ by: human:a, at: 2026-11-10T11:00:00+00:30 }]")
+    _base_term(b, "same", GEN, "[{ by: human:a, at: 2026-11-10T12:00:00+02:00 }]")
+    _base_term(b, "earlier", GEN, "[{ by: human:a, at: 2026-11-10T09:59:59Z }]")
+    _base_term(b, "machine-later", GEN, "[{ by: okf-builder/m, at: 2026-11-11T10:00:00Z }]")
+    _base_term(b, "dated", GEN, "[{ by: human:a, at: 2026-11-11 }]")
+    _base_term(b, "nocommit", GEN, "[]")
+    answers = [_answer(f"/base/terms/{n}.md", GEN, at, **extra) for n, extra in (
+        ("machine", {}), ("later", {}), ("same", {}), ("earlier", {}), ("machine-later", {}), ("dated", {}),
+        ("nocommit", {"commit": None}))]
+    code, rows, err = _answers_run(capsys, b, answers, tmp_path)
+    assert (code, err) == (0, "")
+
+    def row(name: str, kind: str, reason: str) -> dict:
+        a = next(x for x in answers if x["path"] == f"/base/terms/{name}.md")
+        return {"row": kind, "path": a["path"], "id": None, "version": None, "choice": "confirmed", "answered_at": at,
+                "by": "u_test", "generated_at": GEN, "current_generated_at": GEN, "comment": "", "reason": reason,
+                "answer": a}
+
+    apply, already = "confirmed at the current version", "a person's verified entry is already at or after answered_at"
+    assert {r["path"]: r for r in rows} == {r["path"]: r for r in (
+        row("machine", "APPLY", apply), row("later", "ALREADY", already), row("same", "ALREADY", already),
+        row("earlier", "APPLY", apply), row("machine-later", "APPLY", apply), row("dated", "APPLY", apply),
+        row("nocommit", "APPLY", apply))}
+
+
 def test_since_lists_an_older_answer_whose_comment_came_after_it(tmp_path, capsys):
     b = _bundle(tmp_path)
     answers = [
@@ -936,6 +992,19 @@ def test_the_template_cites_sdr_0022_names_the_bundle_and_groups_the_round_by_ty
     assert unguarded_commits(page) == []
     assert unguarded_commits(page.replace("data.commit ? ", "", 1))
     assert unguarded_commits(page + "\n$('x').textContent = S.data.commit.slice(0, 7);\n")
+    assert unguarded_commits(page + "\n$('x').textContent = short(S.data.commit, 7);\n") == [
+        "$('x').textContent = short(S.data.commit, 7);"]
+    assert unguarded_commits(page + "\nconst at = [S.data.commit, 7].join(' ');\n")
+    assert unguarded_commits("x = S.data.commit?.slice(0, 7) ?? '';\ny = { commit: S.data.commit };\n") == []
+
+
+def test_the_template_gives_the_conflict_log_no_buttons_and_an_empty_view_its_own_message():
+    page = TEMPLATE.read_text(encoding="utf-8")
+    verdict = page.split("function verdictHtml(")[1].split("\n  }\n")[0]
+    assert 'const verifiable = (c.layer === "base" || c.type === "Project") && c.type !== "Conflict Log";' in verdict
+    assert '"Fragments and the Conflict Log are never verified."' in verdict
+    assert ('$("list").innerHTML = html || (q ? `<div class="empty">Nothing matches “${esc(q)}”.</div>` : '
+            '`<div class="empty">No concepts in this view.</div>`);') in page
 
 
 def test_the_template_links_each_supersession_entry_and_joins_an_owner_list():
@@ -950,8 +1019,9 @@ def test_the_template_links_each_supersession_entry_and_joins_an_owner_list():
 
 def unguarded_commits(page: str) -> list[str]:
     """The lines of the page that read data.commit when it can be null: a use is guarded only as a ternary's condition
-    (`data.commit ? ...`), inside the true branch of that ternary on the same line (before its ` : `), or as a value
-    passed whole (`commit: S.data.commit,`)."""
+    (`data.commit ? ...`), with `?.` or `??` after it, inside the true branch of that ternary on the same line (before
+    its ` : `), or as an object key's value passed whole (`commit: S.data.commit,`). Any other use followed by ',' (an
+    argument, an array entry) is reported."""
     import re
 
     out = []
@@ -960,7 +1030,8 @@ def unguarded_commits(page: str) -> list[str]:
             after, before = line[m.end():], line[:m.start()]
             cond = [g for g in re.finditer(r"\bdata\.commit \? ", before)]
             inside = bool(cond) and " : " not in before[cond[-1].end():]
-            if not (re.match(r"\s*(\?|,)", after) or inside):
+            value = re.search(r"\b\w+:\s*$", before) and re.match(r"\s*[,}]", after)
+            if not (re.match(r"\s*\?", after) or value or inside):
                 out.append(line.strip())
     return out
 
