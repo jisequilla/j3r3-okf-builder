@@ -132,7 +132,7 @@ The types of the standard's type vocabulary, each with its usual directory and t
 
 # What lint reports from it
 
-A requirement that declares a `code` is reported under that code at its declared level, so the per-field checks of a Knowledge Fragment and an Open Question keep the codes and levels they had in code[^domain-profile]: `FRAGMENT_NO_FIELD` and `QUESTION_NO_FIELD` (warnings), `BAD_DISTILLATION_STATUS` and `BAD_QUESTION_STATUS` (errors), `BAD_ACTOR`, `BAD_ISO`, `BAD_MATERIAL` and `BAD_REPOSITORY` (warnings). These are reported in every bundle. A blank value (empty text, list or map) counts as missing.
+A requirement that declares a `code` is reported under that code at its declared level, so the per-field checks of a Knowledge Fragment and an Open Question keep the codes and levels they had in code, an Open Question's `asked_in` reported only when no `sources` entry names its origin either[^domain-profile]: `FRAGMENT_NO_FIELD` and `QUESTION_NO_FIELD` (warnings), `BAD_DISTILLATION_STATUS` and `BAD_QUESTION_STATUS` (errors), `BAD_ACTOR`, `BAD_ISO`, `BAD_MATERIAL` and `BAD_REPOSITORY` (warnings). These are reported in every bundle. A blank value (empty text, list or map) counts as missing.
 
 A field without a code is checked in a bundle that has a `base/profile.md`, like every item of that bundle's own profile: at its declared level, `error` when absent, under the generic code of §4.1 (`PROFILE_ENUM` for a value outside an enum, `PROFILE_FIELD_TYPE` for a value of another type), with `built-in` as its source[^domain-profile]. A bundle without a `base/profile.md` gets no finding from them. `okf-lint --profiles` lists every field with its type and note.
 
@@ -190,7 +190,8 @@ No extra fields: the common keys of §3.1 and the body headings of their templat
 
 ## Open Question
 
-- `owner`, `question_status`, `asked_in`: each one missing is a warning, `QUESTION_NO_FIELD`[^types].
+- `owner`, `question_status`: each one missing is a warning, `QUESTION_NO_FIELD`[^types].
+- `asked_in` names the fragment where the question arose; a question that arose outside any fragment cites its origin in a `sources` entry instead[^types]. Lint reports `QUESTION_NO_FIELD`, a warning, only when the question has neither `asked_in` nor a `sources` entry with a `resource`. This one exception is in lint's code, because a requirement of §4.1 cannot name a second field[^domain-profile].
 - `owner` is an actor, because it names the person who answers the question; another form is `BAD_ACTOR`, a warning[^spec-actor].
 - `question_status` is `open`, `answered`, `dropped` or `carried` (carried up into the parent bundle when an operational bundle closes, standard §2.2); another value is `BAD_QUESTION_STATUS`, an error[^conformance].
 - `blocks`, `answered_by`, `carried_to`, `review_on`: optional. `carried_to` is the parent bundle's open question or Conflict Log a carried question went into, as a path relative to the instance root (`../../base/questions/<slug>.md`), so it is text, not a bundle path. `review_on` is `YYYY-MM-DD` or ISO 8601 with an offset; another form is `BAD_ISO`, a warning.

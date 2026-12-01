@@ -496,11 +496,25 @@ def _generic_breach(fid: str, ftype: str, v, values: list, item: bool) -> str:
     return f"{label} '{v}' is not a{'n' if ftype[0] in 'aeiou' else ''} {ftype} (§4.1)"
 
 
+def _origin_requirement(owner: str, fid: str, req: dict) -> bool:
+    """An Open Question's asked_in under QUESTION_NO_FIELD: a sources entry names its origin as well (SDR-0030)."""
+    return owner == "Open Question" and fid == "asked_in" and req.get("code") == "QUESTION_NO_FIELD"
+
+
+def _has_source_entry(fm: dict) -> bool:
+    """A sources entry as BAD_SOURCES reads one: an item of a sources list that is a map with a resource."""
+    sources = fm.get("sources")
+    return isinstance(sources, list) and any(isinstance(s, dict) and s.get("resource") for s in sources)
+
+
 def check_profile_fields(doc: Doc, fm: dict, t: str, prof: Resolved, force: dict, rep: Report) -> None:
     """The Domain Profile in force for the concept's type and directory (§4.1, §7 rule 15).
 
     A requirement with its own code is reported under it with the message it always had; one without a code
-    under the generic PROFILE_* code with the source that declared it, the built-in layer included. Order: each required field that is missing, a blank value included, in declaration order; then each
+    under the generic PROFILE_* code with the source that declared it, the built-in layer included. An Open
+    Question's asked_in is the one exception, coded here because a §4.1 requirement cannot name a second field:
+    a sources entry names its origin too, so QUESTION_NO_FIELD reports it only when the question has neither
+    (SDR-0030). Order: each required field that is missing, a blank value included, in declaration order; then each
     field's value in declaration order, each field followed by the rules whose first required field it is,
     and the rules that require no declared field; then fixed and forbidden keys, the types the covering
     families allow, and, in a bundle with a base/profile.md, the keys no layer declares. A blank value (empty
@@ -513,7 +527,11 @@ def check_profile_fields(doc: Doc, fm: dict, t: str, prof: Resolved, force: dict
         if not _blank(fm.get(fid)) or not _checked(req, own):
             continue
         owner = fields[fid]["declared_by"] if fid in fields else t
-        if req.get("code"):
+        if _origin_requirement(owner, fid, req):
+            if not _has_source_entry(fm):
+                rep.add(req["level"].upper(), req["code"], doc.rel,
+                        f"{owner} has neither '{fid}' nor a sources entry (§4)")
+        elif req.get("code"):
             rep.add(req["level"].upper(), req["code"], doc.rel, f"{owner} has no '{fid}' (§4)")
         else:
             rep.add(req["level"].upper(), "PROFILE_REQUIRED", doc.rel,
@@ -2144,17 +2162,67 @@ def test_question_with_all_fields_passes(tmp_path):
     assert _qcodes(tmp_path, _QUESTION_FIELDS + "blocks: [/base/decisions/x.md]\nreview_on: 2999-01-01\n") == []
 
 
+_NO_ASKED_IN = _QUESTION_FIELDS.replace("asked_in: /fragments/2026-10-31-meeting.md\n", "")
+_ISSUE_SOURCE = "sources:\n  - { id: issue, resource: https://github.com/example/demo/issues/7 }\n"
+_NEITHER = ("WARN", "QUESTION_NO_FIELD", "Open Question has neither 'asked_in' nor a sources entry (§4)", "domain-profile")
+
+
+def _qfindings(tmp_path, fields: str, profile: str = PROFILE_30, path: str = _QUESTION, own: str | None = None,
+               typ: str = "Open Question") -> list[tuple[str, str, str, str]]:
+    """The whole findings (level, code, message, layer) of the question, of the given type, with base/profile.md
+    holding own when given; asserts the rest of the bundle stays clean."""
+    k = _question_bundle(tmp_path, fields, profile)
+    q = k / path
+    q.write_text(q.read_text(encoding="utf-8").replace("type: Open Question", f"type: {typ}"), encoding="utf-8")
+    if own is not None:
+        (k / "base" / "profile.md").write_text(_domain_profile(own), encoding="utf-8")
+        (k / "base" / "index.md").write_text("# base\n\n* [Profile](profile.md) - The taxonomy.\n\n# Subdirectories"
+                                             "\n\n* [questions](questions/index.md) - Questions.\n", encoding="utf-8")
+    rep, _, _ = lint(k)
+    assert [i for i in rep.items if i["path"] != path] == []
+    return [(i["level"], i["code"], i["message"], i["layer"]) for i in rep.items]
+
+
 def test_question_missing_fields_warn_one_each(tmp_path):
-    rep, _, _ = lint(_question_bundle(tmp_path, ""))
-    found = [i for i in rep.items if i["path"] == _QUESTION]
-    assert [(i["level"], i["code"]) for i in found] == [("WARN", "QUESTION_NO_FIELD")] * 3
-    assert all(any(k in i["message"] for i in found) for k in ("owner", "question_status", "asked_in"))
-    assert rep.errors == []
+    assert _qfindings(tmp_path, "") == [
+        ("WARN", "QUESTION_NO_FIELD", "Open Question has no 'owner' (§4)", "domain-profile"),
+        ("WARN", "QUESTION_NO_FIELD", "Open Question has no 'question_status' (§4)", "domain-profile"), _NEITHER]
 
 
-def test_question_missing_asked_in_only_warns(tmp_path):
-    fields = _QUESTION_FIELDS.replace("asked_in: /fragments/2026-10-31-meeting.md\n", "")
-    assert _qcodes(tmp_path, fields) == [("WARN", "QUESTION_NO_FIELD")]
+def test_question_with_asked_in_draws_no_finding(tmp_path):
+    assert _qfindings(tmp_path, _QUESTION_FIELDS) == []
+
+
+def test_question_without_asked_in_whose_origin_a_sources_entry_names_draws_no_finding(tmp_path):
+    assert _qfindings(tmp_path, _NO_ASKED_IN + _ISSUE_SOURCE) == []
+
+
+def test_question_without_asked_in_or_a_sources_entry_warns_neither(tmp_path):
+    assert _qfindings(tmp_path / "none", _NO_ASKED_IN) == [_NEITHER]
+    assert _qfindings(tmp_path / "empty", _NO_ASKED_IN + "sources: []\n") == [_NEITHER]
+
+
+def test_question_asked_in_that_is_not_a_path_is_still_a_field_type_breach(tmp_path):
+    assert _qfindings(tmp_path, _QUESTION_FIELDS.replace("/fragments/", "fragments/"), own="fixed: {}\n") == [
+        ("WARN", "PROFILE_FIELD_TYPE", "asked_in 'fragments/2026-10-31-meeting.md' is not a path (§4.1)",
+         "domain-profile")]
+
+
+def test_a_local_type_extending_open_question_names_its_origin_the_same_way(tmp_path):
+    own = "types:\n  Doubt: { extends: Open Question, description: A doubt }\n"
+    for n, (fields, want) in enumerate([(_QUESTION_FIELDS, []), (_NO_ASKED_IN + _ISSUE_SOURCE, []),
+                                        (_NO_ASKED_IN, [_NEITHER])]):
+        assert _qfindings(tmp_path / str(n), fields, own=own, typ="Doubt") == want, fields
+    bad = _QUESTION_FIELDS.replace("/fragments/", "fragments/")
+    assert _qfindings(tmp_path / "bad", bad, own=own, typ="Doubt") == [
+        ("WARN", "PROFILE_FIELD_TYPE", "asked_in 'fragments/2026-10-31-meeting.md' is not a path (§4.1)",
+         "domain-profile")]
+
+
+def test_question_in_20_bundle_names_its_origin_the_same_way(tmp_path):
+    path = "questions/who-approves-refunds.md"
+    assert _qfindings(tmp_path / "a", _NO_ASKED_IN + _ISSUE_SOURCE, PROFILE_20, path) == []
+    assert _qfindings(tmp_path / "b", _NO_ASKED_IN, PROFILE_20, path) == [_NEITHER]
 
 
 def test_question_bad_status_errors(tmp_path):
@@ -2321,13 +2389,15 @@ def test_a_blank_field_required_through_by_type_is_reported_once_as_missing(tmp_
 
 
 # Every per-field breach of a fragment and of two questions. The expected findings are the --json output, in
-# order, of okf_lint.py as it was before the built-in profile (origin/main at 659f872) on the same bundles.
+# order, of okf_lint.py as it was before the built-in profile (origin/main at 659f872) on the same bundles, but
+# the question without asked_in or sources, which draws the message SDR-0030 gives it.
 _EVERY_FRAGMENT_BREACH = ("occurred_at: last tuesday\nparticipants: [human:alice, Bob, okf-builder/x, Carol]\n"
                           "distillation_status: done\n")
 _EVERY_QUESTION_BREACH = "owner: Alice\nquestion_status: answered\nreview_on: next week\n"
 _BAD_STATUS_QUESTION = "owner: human:alice\nquestion_status: closed\nasked_in: /fragments/2026-10-31-meeting.md\n"
 _EVERY_BREACH_FINDINGS = [
-    ('WARN', 'QUESTION_NO_FIELD', 'base/questions/who-approves-refunds.md', "Open Question has no 'asked_in' (§4)"),
+    ('WARN', 'QUESTION_NO_FIELD', 'base/questions/who-approves-refunds.md',
+     "Open Question has neither 'asked_in' nor a sources entry (§4)"),
     ('WARN', 'BAD_ACTOR', 'base/questions/who-approves-refunds.md',
      "owner 'Alice' does not follow the actor convention (§7)"),
     ('WARN', 'QUESTION_NO_ANSWER', 'base/questions/who-approves-refunds.md',
