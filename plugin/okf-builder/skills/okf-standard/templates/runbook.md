@@ -6,7 +6,7 @@ resource: {{dashboard_or_alert_url}}
 tags: [runbook, oncall, {{tags}}]
 status: draft
 owner: team:{{team}}
-stale_after: {{iso_date}}
+stale_after: {{YYYY-MM-DDT00:00:00Z}}
 generated: { by: {{actor}}, at: {{now}} }
 ---
 

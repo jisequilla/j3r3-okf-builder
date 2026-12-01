@@ -10,7 +10,7 @@ sources:
   - id: original
     resource: {{original_url}}
     title: {{original_title}}
-    last_modified: {{iso_date}}
+    last_modified: {{YYYY-MM-DDT00:00:00Z}}
 ---
 
 {{How to write this concept: OKF-WRITING-GUIDE.md, in the okf-standard skill's references. Delete this line.}}
