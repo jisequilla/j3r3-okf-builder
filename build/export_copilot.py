@@ -23,6 +23,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from export_m365 import VIEWER_RE  # noqa: E402
+
 PLUGIN = ROOT / "plugin" / "okf-builder"
 
 AGENT_MD = """---
@@ -93,9 +96,8 @@ def rewrite(text: str, skills_dir: str) -> str:
 VIEWER = ("okf-standard/scripts/okf_viewer.py", "okf-standard/viewer")
 
 
-# okf-review's review page is the Knowledge Viewer: the list item of step 11 that runs a round on it becomes a note, and
-# the build stops when a file of the pack names okf_viewer anywhere else
-VIEWER_RE = re.compile(r"^    - \*\*A review page private to the person\*\*.*?(?=^    - |^\d+\. |^#|\Z)", re.M | re.S)
+# okf-review's review page is the Knowledge Viewer: the list item of step 11 that runs a round on it (VIEWER_RE, defined
+# once in export_m365) becomes a note, and the build stops when a file of the pack names okf_viewer anywhere else
 COPILOT_NO_VIEWER = ("    - **A review page private to the person**: the Knowledge Viewer, the review page this channel "
                      "uses, is not available in this GitHub Copilot pack: the pack does not ship the script that builds "
                      "and checks it. Record the person's verification through a structured question, the channel above, "

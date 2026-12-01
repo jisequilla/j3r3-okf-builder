@@ -693,6 +693,21 @@ COPILOT_NO_VIEWER = ("    - **A review page private to the person**: the Knowled
                      "or run the round from Claude Code.\n")
 
 
+# The sentence of okf-review's review page item that keeps a page from naming a commit that does not exist
+REVIEW_DIRTY = ("When it reports `(dirty)`, commit the bundle's changes first and build again, so the page names a "
+                "commit that exists.")
+
+
+def review_dirty(skill_md: Path) -> None:
+    """okf-review's one review page item holds REVIEW_DIRTY once."""
+    sys.path.insert(0, str(ROOT / "build"))
+    import export_m365
+
+    items = export_m365.VIEWER_RE.findall(text(skill_md))
+    expect(len(items) == 1 and items[0].count(REVIEW_DIRTY) == 1,
+           f"{skill_md}: its review page item does not hold {REVIEW_DIRTY!r}")
+
+
 def names_viewer(root: Path) -> list[str]:
     """The files under root (or root, a file), and the members of the zips among them, that name okf_viewer."""
     return files_naming(root, b"okf_viewer")
@@ -777,7 +792,7 @@ def copilot(tmp: Path) -> None:
 
     expect(export_copilot.COPILOT_NO_VIEWER == COPILOT_NO_VIEWER,
            f"COPILOT_NO_VIEWER is {export_copilot.COPILOT_NO_VIEWER!r}")
-    _review_note(Path("dist/copilot/.github/skills/okf-review/SKILL.md"), COPILOT_NO_VIEWER)
+    _review_note(pack / ".github" / "skills" / "okf-review" / "SKILL.md", COPILOT_NO_VIEWER)
     for where in (pack, ROOT / "dist" / "okf-copilot-pack.zip"):
         leaks = names_viewer(where)
         expect(not leaks, f"{where.relative_to(ROOT)} names okf_viewer: {leaks}")
@@ -796,9 +811,9 @@ def copilot(tmp: Path) -> None:
     for where in (pack, ROOT / "dist" / "okf-copilot-pack.zip"):
         carried = guide_beside_standard(where)
         print(f"{where.relative_to(ROOT)}: {carried} place(s) carry {GUIDE} beside OKF-STANDARD.md, byte for byte the source")
-    guide_planted(tmp, Path("dist/copilot/.github/skills/okf-standard"), "copilot")
-    _guide_named_by(Path("dist/copilot/.github/skills"), "", [])
-    for skills in (PLUGIN / "skills", Path("dist/copilot/.github/skills")):
+    guide_planted(tmp, pack / ".github" / "skills" / "okf-standard", "copilot")
+    _guide_named_by(pack / ".github" / "skills", "", [])
+    for skills in (ROOT / PLUGIN / "skills", pack / ".github" / "skills"):
         print(last_line(uv(Path("build/check_skills.py"), skills)))
 
 
@@ -1176,7 +1191,8 @@ def viewer(tmp: Path) -> None:
     one concept per file lint reads, the Conflict Log among them, each bundle named by its project's title, supersedes and superseded_by lists of text
     as the frontmatter holds them, each entry a concept of the bundle, and owner text, a list of text or null; the Claude plugin ships the script and the template, the Microsoft 365 package and the Copilot pack leave both out,
     and the check finds either one planted back (ADR-0042 decision 6); okf-review runs a round with it inside one
-    review page item; just viewer rewrites dist/viewer/ on a second run"""
+    review page item, the one VIEWER_RE both exporters replace, and that item tells the agent to commit and build again
+    on (dirty), the check failing on a copy without that sentence; just viewer rewrites dist/viewer/ on a second run"""
     import zipfile
 
     sys.path.insert(0, str(ROOT / S))
@@ -1243,15 +1259,32 @@ def viewer(tmp: Path) -> None:
     print("okf-builder.plugin ships okf_viewer.py and viewer/index.html; dist/m365 and the Copilot pack hold neither")
 
     sys.path.insert(0, str(ROOT / "build"))
+    import export_copilot
     import export_m365
 
+    defined = [f for f in ("export_m365.py", "export_copilot.py") if "\nVIEWER_RE = " in text(Path("build") / f)]
+    expect(defined == ["export_m365.py"] and export_copilot.VIEWER_RE is export_m365.VIEWER_RE,
+           f"VIEWER_RE is defined in {defined}, not once in export_m365.py and imported by export_copilot.py")
     review = text(PLUGIN / "skills" / "okf-review" / "SKILL.md")
     items = export_m365.VIEWER_RE.findall(review)
     expect(len(items) == 1, f"okf-review holds {len(items)} review page items, not one")
     for cmd in ('okf_viewer.py" <bundle> --out ', 'okf_viewer.py" <bundle> --answers '):
         expect(cmd in items[0], f"okf-review's review page item does not run {cmd!r}")
     expect("okf_viewer" not in export_m365.VIEWER_RE.sub("", review), "okf-review names okf_viewer outside its item")
-    print("okf-review step 11 builds and checks the page with okf_viewer.py, inside its one review page item")
+    print("okf-review step 11 builds and checks the page with okf_viewer.py, inside its one review page item, "
+          "the one VIEWER_RE both exporters replace")
+    review_dirty(PLUGIN / "skills" / "okf-review" / "SKILL.md")
+    planted_review = tmp / "okf-review-no-dirty" / "SKILL.md"
+    planted_review.parent.mkdir(parents=True)
+    expect(REVIEW_DIRTY in review, f"okf-review does not hold {REVIEW_DIRTY!r}")
+    planted_review.write_text(review.replace(" " + REVIEW_DIRTY, ""), encoding="utf-8")
+    try:
+        review_dirty(planted_review)
+    except Fail:
+        pass
+    else:
+        raise Fail("review_dirty passes on a copy of okf-review without the (dirty) sentence")
+    print("okf-review's review page item says to commit and build again on (dirty); the check fails on a copy without it")
 
     concepts = ROOT / "dist" / "viewer" / "concepts.json"
     run("just", "viewer")
