@@ -1269,8 +1269,8 @@ def _graph_compare(label: str, code: str, concepts: list[dict], states: list[tup
         want = graph_expected(concepts, state)
         for part in ("nodes", "edges", "legend", "tags"):
             if g[part] != want[part]:
-                extra = [x for x in g[part] if x not in want[part]][:3]
-                missing = [x for x in want[part] if x not in g[part]][:3]
+                extra = [x for x in g[part] if g[part].count(x) > want[part].count(x)][:3]
+                missing = [x for x in want[part] if want[part].count(x) > g[part].count(x)][:3]
                 raise Fail(f"{label}, {name}: the graph function's {part} differ from the rules "
                            f"({len(g[part])} against {len(want[part])}; extra {extra}, missing {missing})")
     return got
@@ -1296,11 +1296,11 @@ GRAPH_SYNTHETIC = [
     _gc("/base/h.md", "Term", "Eta", links=["/base/i.md"], sup=["/base/i.md"]),
     _gc("/base/i.md", "Term", "Iota", sup_by=["/base/h.md"], status="deprecated"),
     _gc("/base/n.md", None, None, links=["/base/a.md"]),
-    _gc("/base/z.md", 7, 42),
+    _gc("/base/Z.md", 7, 42),
     _gc("/fragments/f.md", "Knowledge Fragment", "Meeting", links=["/base/a.md"], sup=["/base/g.md"]),
 ]
 _GBASE = ["/base/a.md", "/base/b.md", "/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md", "/base/g.md", "/base/h.md",
-          "/base/i.md", "/base/n.md", "/base/z.md", "/project.md"]
+          "/base/i.md", "/base/n.md", "/base/Z.md", "/project.md"]
 _GEDGES = [("/base/a.md", "/base/b.md", "link"), ("/base/b.md", "/base/a.md", "link"),
            ("/base/c.md", "/base/d.md", "supersedes"), ("/base/f.md", "/base/e.md", "supersedes"),
            ("/base/h.md", "/base/i.md", "link"), ("/base/h.md", "/base/i.md", "supersedes"),
@@ -1319,12 +1319,13 @@ GRAPH_CASES = [
      [p for p in _GBASE if p not in ("/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md")],
      [e for e in _GEDGES if "supersedes" not in e or e[0] == "/base/h.md"]),
     ("type Untyped hidden: a type that is no text, or none, is Untyped", {"hidden": ["Untyped"]},
-     [p for p in _GBASE if p not in ("/base/n.md", "/base/z.md")], [e for e in _GEDGES if e[0] != "/base/n.md"]),
+     [p for p in _GBASE if p not in ("/base/n.md", "/base/Z.md")], [e for e in _GEDGES if e[0] != "/base/n.md"]),
     ("search ' TA ': title, case ignored, trimmed", {"search": " TA "},
      ["/base/b.md", "/base/d.md", "/base/h.md", "/base/i.md"],
      [("/base/h.md", "/base/i.md", "link"), ("/base/h.md", "/base/i.md", "supersedes")]),
-    ("search '/base/n': a null title matches on its path", {"search": "/base/n"}, ["/base/n.md"], []),
+    ("search '/BASE/N': a null title matches on its path, case ignored", {"search": "/BASE/N"}, ["/base/n.md"], []),
     ("search '42': a title that is no text never matches", {"search": "42"}, [], []),
+    ("search '/base/z': a path matches with case ignored", {"search": "/base/z"}, ["/base/Z.md"], []),
     ("tag y", {"tag": "y"}, ["/base/a.md", "/base/b.md"],
      [("/base/a.md", "/base/b.md", "link"), ("/base/b.md", "/base/a.md", "link")]),
     ("fragments on, Untyped hidden, search 'p' and tag x together", {"fragments": True, "hidden": ["Untyped"],
