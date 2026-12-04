@@ -779,9 +779,27 @@ def _expect_refused(exporter, tmp: Path, name: str, plant, agent: Path | None = 
             exporter.AGENT_SRC = saved[1]
 
 
+def _angle_bracket_planted(tmp: Path) -> None:
+    """check_skills.py refuses an angle bracket in a description, with one line, and never reads the body."""
+    def skill(case: str, description: str, body: str) -> Path:
+        root = tmp / f"skills-angle-{case}"
+        (root / "x").mkdir(parents=True)
+        (root / "x" / "SKILL.md").write_text(f"---\nname: x\ndescription: {description}\n---\n{body}\n",
+                                             encoding="utf-8")
+        return root
+
+    got = uv(Path("build/check_skills.py"), skill("description", "Renders projections/<slug>/ of a bundle.", "Body."),
+             ok=(1,))
+    expect(got == "x: description holds an angle bracket (<, >)\n", f"angle bracket in the description: {got!r}")
+    uv(Path("build/check_skills.py"), skill("body", "Renders the projections/ directory of a bundle.",
+                                            "Run it on <bundle>."))
+    print("check_skills.py refuses an angle bracket planted in a description with one line, and passes one in the body")
+
+
 def copilot(tmp: Path) -> None:
     """Copilot pack: every skill exported with its SKILL.md and the @okf agent naming each one; each SKILL.md's
-    frontmatter valid, its description within the limits and in the third person; okf-review's review page item
+    frontmatter valid, its description within the limits, in the third person and without angle brackets, the check
+    refusing a bracket planted in a description and passing one in the body; okf-review's review page item
     replaced by the note, okf_viewer named nowhere in the pack, and the export stopping on okf_viewer planted;
     OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted copy, and the skills that write
     or verify a concept naming it"""
@@ -815,6 +833,7 @@ def copilot(tmp: Path) -> None:
     _guide_named_by(pack / ".github" / "skills", "", [])
     for skills in (ROOT / PLUGIN / "skills", pack / ".github" / "skills"):
         print(last_line(uv(Path("build/check_skills.py"), skills)))
+    _angle_bracket_planted(tmp)
 
 
 def builtin_profile(tmp: Path) -> None:

@@ -13,7 +13,8 @@ For each <dir>/SKILL.md:
 - `name` equals the directory name, is lowercase letters, digits and hyphens, at most 64 characters;
 - `description` is at most 1024 characters, and name and description together at most 1536;
 - `description` is written in the third person: no "I", "me", "my", "you", "your", "we", "our" outside quoted
-  trigger phrases ("what do we know about…" is the user's words, not the skill's).
+  trigger phrases ("what do we know about…" is the user's words, not the skill's);
+- `description` holds no angle bracket (`<`, `>`), which a harness may read as an XML tag; the body may hold them.
 
 Prints one line per problem and exits 1 if there is any; else prints the count of skills checked and exits 0.
 """
@@ -62,6 +63,8 @@ def problems(skill_md: Path) -> list[str]:
     person = sorted({m.group(1).lower() for m in PERSON_RE.finditer(QUOTED_RE.sub("", desc))})
     if person:
         out.append(f"{where}: description is not in the third person ({', '.join(person)})")
+    if "<" in desc or ">" in desc:
+        out.append(f"{where}: description holds an angle bracket (<, >)")
     return out
 
 
@@ -77,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         print(p)
     if found:
         return 1
-    print(f"{len(skills)} skills: frontmatter valid, descriptions within limits and in the third person")
+    print(f"{len(skills)} skills: frontmatter valid, descriptions within limits, in the third person and without angle brackets")
     return 0
 
 
