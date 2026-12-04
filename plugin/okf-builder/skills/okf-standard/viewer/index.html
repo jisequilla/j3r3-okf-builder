@@ -99,6 +99,28 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
 .prose sup.fn { font: 600 11px var(--f-sans); color: var(--accent) }
 .prose .notes { border-top: 1px solid var(--line); margin-top: 2em; padding-top: .8em; font: 13px/1.5 var(--f-sans); color: var(--muted) }
 .empty { color: var(--muted); padding: 24px 14px; font-size: 13.5px }
+.desk.graphing { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr) }
+@media (max-width: 860px) { .desk.graphing { grid-template-columns: minmax(0, 1fr) } }
+.graph { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto }
+.graph[hidden], .list[hidden] { display: none }
+.g-controls { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted) }
+.g-controls label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer }
+.g-controls select { font: 12.5px var(--f-sans); padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--ink); max-width: 16em }
+.g-count { color: var(--ink); font-variant-numeric: tabular-nums }
+.g-legend { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line) }
+.g-key { display: inline-flex; gap: 6px; align-items: center; font: 500 11.5px var(--f-sans); padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer }
+.g-key i { width: 9px; height: 9px; border-radius: 50%; display: block }
+.g-key[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; opacity: .6 }
+.g-svg { display: block; width: 100%; height: max(420px, calc(100vh - 300px)); cursor: grab; touch-action: none }
+.g-svg .g-edge { stroke: var(--muted); stroke-opacity: .45; stroke-width: 1; fill: none }
+.g-svg .g-edge.sup { stroke: var(--ink); stroke-opacity: .75; stroke-dasharray: 5 3; stroke-width: 1.4 }
+.g-svg .g-arrow { fill: var(--muted) } .g-svg .g-arrow.sup { fill: var(--ink) }
+.g-svg .g-node circle { stroke: var(--panel); stroke-width: 1.5; cursor: pointer }
+.g-svg .g-node.dep circle { fill-opacity: .35; stroke-dasharray: 2 2; stroke: var(--muted) }
+.g-svg .g-node text { font: 500 11px var(--f-sans); fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; pointer-events: none; display: none }
+.g-svg.zoomed .g-node text, .g-svg .g-node.cur text, .g-svg .g-node:hover text { display: block }
+.g-svg .g-node.cur circle { stroke: var(--accent); stroke-width: 3 }
+.g-svg.focus .g-node:not(.near) { opacity: .2 } .g-svg.focus .g-edge:not(.near) { stroke-opacity: .08 }
 @media (prefers-reduced-motion: no-preference) { .item, .btn { transition: background-color .12s, color .12s } }
 </style>
 
@@ -120,10 +142,12 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
         <button class="tab" role="tab" id="tab-fragments" data-view="fragments" aria-selected="false">Fragments</button>
         <button class="tab" role="tab" id="tab-deprecated" data-view="deprecated" aria-selected="false">Deprecated</button>
         <button class="tab" role="tab" id="tab-open" data-view="open" aria-selected="false">Questions &amp; conflicts</button>
+        <button class="tab" role="tab" id="tab-graph" data-view="graph" aria-selected="false">Graph</button>
       </div>
       <div class="tally" id="tally"></div>
       <div class="filter"><input id="q" type="search" placeholder="Filter by title or path" aria-label="Filter concepts"></div>
       <nav class="list" id="list"><div class="empty">Loading…</div></nav>
+      <section class="graph" id="graph" aria-label="Graph of the bundle" hidden></section>
     </aside>
     <main class="pane reader" id="reader"><div class="empty">Pick a concept from the list.</div></main>
   </div>
@@ -131,10 +155,51 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script id="okf-graph-model">
+// The Graph view's data, from the concepts and the view's state alone: no page element, no drawing library.
+// state: { fragments: bool, hidden: [type], search: text, tag: text or null }; the filters apply together.
+// A type that is no text, or empty, is "Untyped"; a title that is no text is "" for the search, so its path still matches.
+function okfGraphModel(concepts, state) {
+  const st = state || {};
+  const q = String(st.search ?? "").trim().toLowerCase();
+  const hidden = new Set(st.hidden || []);
+  const tag = st.tag ?? null;
+  const typeOf = (c) => typeof c.type === "string" && c.type !== "" ? c.type : "Untyped";
+  const textOf = (v) => typeof v === "string" ? v : "";
+  const admitted = concepts.filter((c) => st.fragments || c.layer !== "fragments");
+  const counts = new Map(), tagSet = new Set();
+  for (const c of admitted) {
+    counts.set(typeOf(c), (counts.get(typeOf(c)) || 0) + 1);
+    for (const t of c.tags || []) tagSet.add(t);
+  }
+  const legend = [...counts.keys()].sort().map((type) => ({ type, count: counts.get(type), hidden: hidden.has(type) }));
+  const tags = [...tagSet].sort();
+  const match = (c) => !q || textOf(c.title).toLowerCase().includes(q) || c.path.toLowerCase().includes(q);
+  const nodes = admitted.filter((c) => !hidden.has(typeOf(c)) && match(c) && (tag === null || (c.tags || []).includes(tag)))
+    .map((c) => ({ id: c.path, title: textOf(c.title), type: typeOf(c), deprecated: c.status === "deprecated", layer: c.layer }));
+  const shown = new Set(nodes.map((n) => n.id));
+  const edges = [], seen = new Set();
+  const add = (source, target, kind) => {
+    const key = kind + "\n" + source + "\n" + target;
+    if (source === target || seen.has(key)) return;
+    if (!shown.has(source) || !shown.has(target)) return;
+    seen.add(key);
+    edges.push({ source, target, kind });
+  };
+  for (const c of admitted) {
+    for (const t of c.links || []) add(c.path, t, "link");
+    for (const t of c.supersedes || []) add(c.path, t, "supersedes");
+    for (const t of c.superseded_by || []) add(t, c.path, "supersedes");
+  }
+  return { nodes, edges, legend, tags };
+}
+</script>
 <script>
 (() => {
   const S = { data: null, byPath: new Map(), bySlug: new Map(), answers: new Map(), view: "round", current: null,
-              db: null, uid: null, owner: false, storeReady: false, saving: false, drafts: new Map() };
+              db: null, uid: null, owner: false, storeReady: false, saving: false, drafts: new Map(),
+              graph: { fragments: false, hidden: new Set(), tag: null, key: null, pos: new Map(), sim: null, focus: null } };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const slug = (path) => "c-" + path.replace(/^\//, "").replace(/\.md$/, "").replace(/\//g, "--").replace(/[^A-Za-z0-9-]/g, "-");
@@ -168,6 +233,11 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
   }
 
   function renderList() {
+    $("list").hidden = S.view === "graph";
+    $("graph").hidden = S.view !== "graph";
+    document.querySelector(".desk").classList.toggle("graphing", S.view === "graph");
+    if (S.view === "graph") { renderGraph(); return; }
+    if (S.graph.sim) { S.graph.sim.stop(); S.graph.sim = null; S.graph.key = null; S.graph.focus = null; }
     const q = $("q").value.trim().toLowerCase();
     const match = (c) => !q || c.title.toLowerCase().includes(q) || c.path.toLowerCase().includes(q);
     const all = S.data.concepts;
@@ -316,12 +386,108 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
       <article class="prose">${renderBody(c)}</article>`;
   }
 
+  // ---------- graph ----------
+  const PALETTE = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#ff9da7",
+                   "#9c755f", "#86bcb6", "#d37295", "#8cd17d", "#b6992d", "#499894", "#a0cbe8", "#bab0ac"];
+  const graphState = () => ({ fragments: S.graph.fragments, hidden: [...S.graph.hidden], search: $("q").value, tag: S.graph.tag });
+
+  function renderGraph() {
+    const box = $("graph");
+    if (typeof d3 === "undefined") {
+      box.innerHTML = `<div class="empty" role="status">The graph could not be loaded: its drawing library (d3) did not load. The other views work as before.</div>`;
+      return;
+    }
+    const state = graphState();
+    const key = JSON.stringify(state);
+    if (key === S.graph.key && box.querySelector("svg")) { markGraph(); return; }
+    const m = okfGraphModel(S.data.concepts, state);
+    if (S.graph.tag !== null && !m.tags.includes(S.graph.tag)) { S.graph.tag = null; renderGraph(); return; }
+    S.graph.key = key;
+    const colour = new Map(m.legend.map((l, i) => [l.type, PALETTE[i % PALETTE.length]]));
+    const links = m.edges.filter((e) => e.kind === "link").length, sups = m.edges.length - links;
+    box.innerHTML = `<div class="g-controls">
+        <label><input type="checkbox" id="g-frag" ${S.graph.fragments ? "checked" : ""}> Show fragments</label>
+        ${m.tags.length ? `<label>Tag <select id="g-tag"><option value="">Any tag</option>${m.tags.map((t) =>
+          `<option value="${esc(t)}" ${t === S.graph.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>` : ""}
+        <span class="g-count" id="g-count" aria-live="polite">${m.nodes.length} concepts · ${links} links · ${sups} supersedes</span>
+      </div>
+      <div class="g-legend" aria-label="Types: each one shows or hides its concepts">${m.legend.map((l) =>
+        `<button class="g-key" data-type="${esc(l.type)}" aria-pressed="${l.hidden ? "false" : "true"}"><i style="background:${colour.get(l.type)}"></i>${esc(l.type)} · ${l.count}</button>`).join("")}</div>`;
+    if (S.graph.sim) S.graph.sim.stop();
+    const svg = d3.select(box).append("svg").attr("class", "g-svg").attr("role", "img")
+      .attr("aria-label", `${m.nodes.length} concepts and ${m.edges.length} edges`);
+    const w = Math.max(320, box.clientWidth || 600), h = svg.node().getBoundingClientRect().height || 480;
+    svg.attr("viewBox", [-w / 2, -h / 2, w, h]);
+    const defs = svg.append("defs");
+    for (const k of ["link", "sup"]) defs.append("marker").attr("id", `g-arrow-${k}`).attr("viewBox", "0 -4 8 8")
+      .attr("refX", 15).attr("markerWidth", 7).attr("markerHeight", 7).attr("orient", "auto")
+      .append("path").attr("class", k === "sup" ? "g-arrow sup" : "g-arrow").attr("d", "M0,-4L8,0L0,4");
+    const root = svg.append("g");
+    svg.call(d3.zoom().scaleExtent([0.1, 8]).on("zoom", (ev) => {
+      root.attr("transform", ev.transform);
+      svg.classed("zoomed", ev.transform.k >= 1.8);
+    }));
+    const nodes = m.nodes.map((n) => ({ ...n, ...(S.graph.pos.get(n.id) || {}) }));
+    const edges = m.edges.map((e) => ({ ...e }));
+    const edge = root.append("g").selectAll("line").data(edges).join("line")
+      .attr("class", (e) => e.kind === "supersedes" ? "g-edge sup" : "g-edge")
+      .attr("marker-end", (e) => `url(#g-arrow-${e.kind === "supersedes" ? "sup" : "link"})`);
+    const node = root.append("g").selectAll("g").data(nodes, (n) => n.id).join("g")
+      .attr("class", (n) => n.deprecated ? "g-node dep" : "g-node");
+    node.append("circle").attr("r", (n) => n.layer === "fragments" ? 4.5 : 6).attr("fill", (n) => colour.get(n.type));
+    node.append("title").text((n) => `${n.title || n.id}\n${n.type}${n.deprecated ? " · deprecated" : ""}\n${n.id}`);
+    node.append("text").attr("x", 9).attr("dy", "0.35em").text((n) => n.title || n.id);
+    node.on("click", (ev, n) => { if (!ev.defaultPrevented) location.hash = "#" + slug(n.id); });
+    const sim = d3.forceSimulation(nodes)
+      .force("link", d3.forceLink(edges).id((n) => n.id).distance(45).strength(0.4))
+      .force("charge", d3.forceManyBody().strength(-70).distanceMax(320))
+      .force("x", d3.forceX().strength(0.05)).force("y", d3.forceY().strength(0.05))
+      .force("collide", d3.forceCollide(8));
+    S.graph.sim = sim;
+    if (nodes.length && nodes.every((n) => n.x !== undefined)) sim.alpha(0.1);
+    node.call(d3.drag()
+      .on("start", (ev, n) => { if (!ev.active) sim.alphaTarget(0.2).restart(); n.fx = n.x; n.fy = n.y; })
+      .on("drag", (ev, n) => { n.fx = ev.x; n.fy = ev.y; })
+      .on("end", (ev, n) => { if (!ev.active) sim.alphaTarget(0); n.fx = null; n.fy = null; }));
+    sim.on("tick", () => {
+      edge.attr("x1", (e) => e.source.x).attr("y1", (e) => e.source.y).attr("x2", (e) => e.target.x).attr("y2", (e) => e.target.y);
+      node.attr("transform", (n) => `translate(${n.x},${n.y})`);
+    });
+    sim.on("end", () => { for (const n of nodes) S.graph.pos.set(n.id, { x: n.x, y: n.y }); });
+    S.graph.focus = { node, edge, svg };
+    markGraph();
+  }
+
+  function markGraph() {
+    const f = S.graph.focus, cur = S.current;
+    if (!f) return;
+    const end = (v) => typeof v === "object" ? v.id : v;
+    const near = new Set(cur ? [cur] : []);
+    f.edge.each((e) => { if (end(e.source) === cur) near.add(end(e.target)); if (end(e.target) === cur) near.add(end(e.source)); });
+    f.svg.classed("focus", !!cur && f.node.data().some((n) => n.id === cur));
+    f.node.classed("cur", (n) => n.id === cur).classed("near", (n) => near.has(n.id));
+    f.edge.classed("near", (e) => end(e.source) === cur || end(e.target) === cur);
+  }
+
+  $("graph").addEventListener("change", (e) => {
+    if (e.target.id === "g-frag") S.graph.fragments = e.target.checked;
+    else if (e.target.id === "g-tag") S.graph.tag = e.target.value === "" ? null : e.target.value;
+    else return;
+    renderGraph();
+  });
+  $("graph").addEventListener("click", (e) => {
+    const b = e.target.closest("button.g-key");
+    if (!b) return;
+    if (S.graph.hidden.has(b.dataset.type)) S.graph.hidden.delete(b.dataset.type); else S.graph.hidden.add(b.dataset.type);
+    renderGraph();
+  });
+
   function renderAll() { renderTally(); renderList(); renderReader(); }
 
   // ---------- routing ----------
   function route() {
     const h = location.hash.slice(1);
-    if (["round", "all", "fragments", "deprecated", "open"].includes(h)) { setView(h, false); return; }
+    if (["round", "all", "fragments", "deprecated", "open", "graph"].includes(h)) { setView(h, false); return; }
     const p = S.bySlug.get(h);
     S.current = p || S.current;
     renderList(); renderReader();

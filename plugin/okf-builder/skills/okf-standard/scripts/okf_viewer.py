@@ -20,12 +20,12 @@ Usage:
   cannot be parsed (lint's BAD_YAML) is left out and named on one NOTICE line.
 - Each concept: path (bundle path), type, title, description, status, decision_status, question_status,
   distillation_status, owner, generated_by, generated_at, verified_by, verified_at (the last entry when verified is
-  a list), stale_after, supersedes, superseded_by, layer (base, fragments or root), frontmatter (the raw YAML between
+  a list), stale_after, supersedes, superseded_by, tags, layer (base, fragments or root), frontmatter (the raw YAML between
   the '---' lines), body, and links: the bundle paths of the concepts its body links to, read with the link reader
   lint uses, in order of first appearance, with no external, broken or non-concept target. The keys are read with
   the aliases of the Domain Profile lint has in force resolved, also when that profile has findings (one NOTICE line
   says so); frontmatter stays as written.
-- supersedes and superseded_by are always lists of text: [] when the key is absent or blank, one entry for a
+- supersedes, superseded_by and tags are always lists of text: [] when the key is absent or blank, one entry for a
   scalar, every entry of a list with its blank and null entries dropped. owner is text when written as a scalar and
   a list of text when written as a list; an owner written as a mapping is text, that mapping as JSON. The built-in
   profile types these keys as one path and one string, so lint may flag a list (PROFILE_FIELD_TYPE); the viewer
@@ -50,8 +50,9 @@ not verified (SDR-0022 decision 3). It takes none of --out, --round, --round-tit
   each, as the platform's database export writes them. An answer: {path, commit, generated_at, choice (confirmed |
   not_confirmed), answered_at, by, page_built_at, round, comment?, commented_at?}, plus the store's `id` and
   `version` when the list carries them. In a directory, `version` is read from inside each object and `id` defaults to
-  the file name without `.json`; the platform's directory export writes '@' where the store's document id has '~~'
-  (base@systems@x.md.json for base~~systems~~x.md), so that id is the file's, not the store's. Rows match an answer to its
+  the file name without `.json`; the one directory export of the platform seen so far wrote '@' where the store's
+  document id has '~', one per '/' of the path (base@systems@x.md.json for base~systems~x.md), so that id is the
+  file's, not the store's. Rows match an answer to its
   concept by its path, never by its id. An input that holds no answer (an empty list, a directory with no *.json
   file) gives one NOTICE line, `NOTICE <input>: 0 answers read`, and no row.
 - One row per answer, newest first by answered_at; an answer is listed when its answered_at or its commented_at is
@@ -107,7 +108,7 @@ from okf_profile import Resolved, concept_type, is_a, resolve_aliases  # noqa: E
 TEMPLATE = Path(__file__).resolve().parent.parent / "viewer" / "index.html"
 KEYS = ("type", "title", "description", "status", "decision_status", "question_status", "distillation_status",
         "stale_after")
-PATH_LISTS = ("supersedes", "superseded_by")
+TEXT_LISTS = ("supersedes", "superseded_by", "tags")
 DEFAULT_ROUND = ("unverified", "Base concepts in draft, not verified at their current version")
 
 
@@ -222,7 +223,7 @@ def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list
                 links.append(bp)
         gen, ver = _entry(fm.get("generated")), _entry(fm.get("verified"))
         c = {"path": "/" + d.rel, **{k: _text(fm.get(k)) for k in KEYS}, "owner": _owner(fm.get("owner")),
-             **{k: _items(fm.get(k)) for k in PATH_LISTS},
+             **{k: _items(fm.get(k)) for k in TEXT_LISTS},
              "generated_by": _text(gen.get("by")), "generated_at": _text(gen.get("at")),
              "verified_by": _text(ver.get("by")), "verified_at": _text(ver.get("at")),
              "layer": layer_of(d.rel), "frontmatter": raw, "body": body_of(text), "links": links}
@@ -539,6 +540,23 @@ def test_supersession_keys_are_lists_and_a_listed_owner_stays_a_list(tmp_path, c
     assert (a["supersedes"], a["superseded_by"], a["owner"]) == ([], [], None)
     assert all(isinstance(x["supersedes"], list) and isinstance(x["superseded_by"], list)
                and all(isinstance(v, str) for v in x["supersedes"] + x["superseded_by"]) for x in c.values())
+
+
+def test_tags_are_a_list_of_text_read_through_the_profile_aliases(tmp_path, capsys):
+    b = _bundle(tmp_path)
+    (b / "base" / "profile.md").write_text(
+        "---\ntype: Domain Profile\ntitle: Profile\ndescription: d\naliases:\n  fields: { etiquetas: tags }\n"
+        "generated: { by: human:a, at: 2026-11-01T10:00:00Z }\n---\n\n# What this bundle holds\n\nx\n", encoding="utf-8")
+    for name, extra in (("blank", "tags: ''\n"), ("none", "tags:\n"), ("scalar", "tags: payments\n"),
+                        ("listed", "tags: [payments, '', null, 7, '<b>x</b>']\n"), ("aliased", "etiquetas: [oncall, demo]\n")):
+        (b / "base" / "terms" / f"{name}.md").write_text(_concept("Term", name, extra), encoding="utf-8")
+    assert _run(b, tmp_path / "v") == 0
+    c = _by_path(tmp_path / "v")
+    assert {p: c[p]["tags"] for p in c if p.startswith("/base/terms/")} == {
+        "/base/terms/a.md": [], "/base/terms/b.md": [], "/base/terms/blank.md": [], "/base/terms/none.md": [],
+        "/base/terms/scalar.md": ["payments"], "/base/terms/listed.md": ["payments", "7", "<b>x</b>"],
+        "/base/terms/aliased.md": ["oncall", "demo"]}
+    assert all(isinstance(x["tags"], list) and all(isinstance(t, str) for t in x["tags"]) for x in c.values())
 
 
 def test_an_owner_written_as_a_mapping_is_its_json_text(tmp_path, capsys):
@@ -1015,6 +1033,19 @@ def test_the_template_links_each_supersession_entry_and_joins_an_owner_list():
     assert "(entries || []).map((p) => S.byPath.has(p)" in sup and sup.count("${esc(p)}") == 2
     assert '"owner " + c.owner' not in page and "ownerText(c.owner)" in page
     assert 'Array.isArray(owner) ? owner.join(", ") : owner' in page.split("function ownerText(")[1].split("\n  }\n")[0]
+
+
+def test_the_template_has_six_views_the_graph_last_and_routed_by_its_hash():
+    import re
+
+    page = TEMPLATE.read_text(encoding="utf-8")
+    tabs = re.findall(r'<button class="tab" role="tab" id="tab-(\w+)" data-view="(\w+)" aria-selected="\w+">([^<]+)</button>',
+                      page)
+    assert tabs == [("round", "round", "This round"), ("all", "all", "Concepts"), ("fragments", "fragments", "Fragments"),
+                    ("deprecated", "deprecated", "Deprecated"), ("open", "open", "Questions &amp; conflicts"),
+                    ("graph", "graph", "Graph")]
+    assert 'if (["round", "all", "fragments", "deprecated", "open", "graph"].includes(h)) { setView(h, false); return; }' in page
+    assert '<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>' in page
 
 
 def unguarded_commits(page: str) -> list[str]:
