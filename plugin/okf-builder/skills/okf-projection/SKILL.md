@@ -1,6 +1,6 @@
 ---
 name: okf-projection
-description: Creates, checks, refreshes and renders the knowledge projections of an OKF bundle (projections/<slug>/, SDR-0015), derivations of the base for a reader that are not OKF. Checks each projection.yaml, the dependency rule and drift by nature with okf_projection.py, proposes the refresh of a composed or recomputable projection and applies it only after the person approves, runs a rendered projection's render only when the person asks, and never touches a frozen projection. Use when the user says "create a projection", "refresh the projections", "render this projection", "which projections are stale", "check the projections", "okf projection", or after okf-distill has listed projections to refresh.
+description: Creates, checks, refreshes and renders the knowledge projections of an OKF bundle (one directory per projection under projections/, SDR-0015), derivations of the base for a reader that are not OKF. Checks each projection.yaml, the dependency rule and drift by nature with okf_projection.py, proposes the refresh of a composed or recomputable projection and applies it only after the person approves, runs a rendered projection's render only when the person asks, and never touches a frozen projection. Use when the user says "create a projection", "refresh the projections", "render this projection", "which projections are stale", "check the projections", "okf projection", or after okf-distill has listed projections to refresh.
 ---
 
 # okf-projection
