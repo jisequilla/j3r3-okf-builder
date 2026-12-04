@@ -101,7 +101,9 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
 .empty { color: var(--muted); padding: 24px 14px; font-size: 13.5px }
 .desk.graphing { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr) }
 @media (max-width: 860px) { .desk.graphing { grid-template-columns: minmax(0, 1fr) } }
-.graph { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto }
+.desk.graphing .ledger { height: calc(100vh - 40px) }
+@media (max-width: 860px) { .desk.graphing .ledger { height: 85vh } }
+.graph { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; overflow: hidden }
 .graph[hidden], .list[hidden] { display: none }
 .g-controls { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted) }
 .g-controls label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer }
@@ -111,10 +113,10 @@ h1 { font: 600 20px/1.2 var(--f-sans); margin: 0; letter-spacing: -.01em; text-w
 .g-key { display: inline-flex; gap: 6px; align-items: center; font: 500 11.5px var(--f-sans); padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer }
 .g-key i { width: 9px; height: 9px; border-radius: 50%; display: block }
 .g-key[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; opacity: .6 }
-.g-svg { display: block; width: 100%; height: max(420px, calc(100vh - 300px)); cursor: grab; touch-action: none }
+.g-svg { display: block; width: 100%; flex: 1 1 0; min-height: 240px; cursor: grab; touch-action: none }
 .g-svg .g-edge { stroke: var(--muted); stroke-opacity: .45; stroke-width: 1; fill: none }
 .g-svg .g-edge.sup { stroke: var(--ink); stroke-opacity: .75; stroke-dasharray: 5 3; stroke-width: 1.4 }
-.g-svg .g-arrow { fill: var(--muted) } .g-svg .g-arrow.sup { fill: var(--ink) }
+.g-svg .g-arrow { fill: var(--muted); fill-opacity: .7 } .g-svg .g-arrow.sup { fill: var(--ink); fill-opacity: 1 }
 .g-svg .g-node circle { stroke: var(--panel); stroke-width: 1.5; cursor: pointer }
 .g-svg .g-node.dep circle { fill-opacity: .35; stroke-dasharray: 2 2; stroke: var(--muted) }
 .g-svg .g-node text { font: 500 11px var(--f-sans); fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; pointer-events: none; display: none }
@@ -405,11 +407,12 @@ function okfGraphModel(concepts, state) {
     S.graph.key = key;
     const colour = new Map(m.legend.map((l, i) => [l.type, PALETTE[i % PALETTE.length]]));
     const links = m.edges.filter((e) => e.kind === "link").length, sups = m.edges.length - links;
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
     box.innerHTML = `<div class="g-controls">
         <label><input type="checkbox" id="g-frag" ${S.graph.fragments ? "checked" : ""}> Show fragments</label>
         ${m.tags.length ? `<label>Tag <select id="g-tag"><option value="">Any tag</option>${m.tags.map((t) =>
           `<option value="${esc(t)}" ${t === S.graph.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>` : ""}
-        <span class="g-count" id="g-count" aria-live="polite">${m.nodes.length} concepts · ${links} links · ${sups} supersedes</span>
+        <span class="g-count" id="g-count" aria-live="polite">${n(m.nodes.length, "concept", "concepts")} · ${n(links, "link", "links")} · ${n(sups, "supersedes edge", "supersedes edges")}</span>
       </div>
       <div class="g-legend" aria-label="Types: each one shows or hides its concepts">${m.legend.map((l) =>
         `<button class="g-key" data-type="${esc(l.type)}" aria-pressed="${l.hidden ? "false" : "true"}"><i style="background:${colour.get(l.type)}"></i>${esc(l.type)} · ${l.count}</button>`).join("")}</div>`;
@@ -420,13 +423,17 @@ function okfGraphModel(concepts, state) {
     svg.attr("viewBox", [-w / 2, -h / 2, w, h]);
     const defs = svg.append("defs");
     for (const k of ["link", "sup"]) defs.append("marker").attr("id", `g-arrow-${k}`).attr("viewBox", "0 -4 8 8")
-      .attr("refX", 15).attr("markerWidth", 7).attr("markerHeight", 7).attr("orient", "auto")
+      .attr("refX", k === "sup" ? 13 : 19).attr("markerWidth", k === "sup" ? 6 : 4).attr("markerHeight", k === "sup" ? 6 : 4)
+      .attr("orient", "auto")
       .append("path").attr("class", k === "sup" ? "g-arrow sup" : "g-arrow").attr("d", "M0,-4L8,0L0,4");
     const root = svg.append("g");
-    svg.call(d3.zoom().scaleExtent([0.1, 8]).on("zoom", (ev) => {
+    let moved = false;
+    const zoom = d3.zoom().scaleExtent([0.1, 8]).on("zoom", (ev) => {
+      if (ev.sourceEvent) moved = true;
       root.attr("transform", ev.transform);
       svg.classed("zoomed", ev.transform.k >= 1.8);
-    }));
+    });
+    svg.call(zoom);
     const nodes = m.nodes.map((n) => ({ ...n, ...(S.graph.pos.get(n.id) || {}) }));
     const edges = m.edges.map((e) => ({ ...e }));
     const edge = root.append("g").selectAll("line").data(edges).join("line")
@@ -439,8 +446,8 @@ function okfGraphModel(concepts, state) {
     node.append("text").attr("x", 9).attr("dy", "0.35em").text((n) => n.title || n.id);
     node.on("click", (ev, n) => { if (!ev.defaultPrevented) location.hash = "#" + slug(n.id); });
     const sim = d3.forceSimulation(nodes)
-      .force("link", d3.forceLink(edges).id((n) => n.id).distance(45).strength(0.4))
-      .force("charge", d3.forceManyBody().strength(-70).distanceMax(320))
+      .force("link", d3.forceLink(edges).id((n) => n.id).distance(50).strength(0.4))
+      .force("charge", d3.forceManyBody().strength(-90).distanceMax(360))
       .force("x", d3.forceX().strength(0.05)).force("y", d3.forceY().strength(0.05))
       .force("collide", d3.forceCollide(8));
     S.graph.sim = sim;
@@ -453,7 +460,14 @@ function okfGraphModel(concepts, state) {
       edge.attr("x1", (e) => e.source.x).attr("y1", (e) => e.source.y).attr("x2", (e) => e.target.x).attr("y2", (e) => e.target.y);
       node.attr("transform", (n) => `translate(${n.x},${n.y})`);
     });
-    sim.on("end", () => { for (const n of nodes) S.graph.pos.set(n.id, { x: n.x, y: n.y }); });
+    sim.on("end", () => {
+      for (const n of nodes) S.graph.pos.set(n.id, { x: n.x, y: n.y });
+      if (moved || !nodes.length) return;
+      const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const k = Math.min(1.5, 0.92 * Math.min(w / (x1 - x0 + 40), h / (y1 - y0 + 40)));
+      svg.call(zoom.transform, d3.zoomIdentity.scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2));
+    });
     S.graph.focus = { node, edge, svg };
     markGraph();
   }

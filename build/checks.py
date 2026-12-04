@@ -1381,8 +1381,13 @@ def graph_bundle(bundle: Path, concepts: list[dict], tmp: Path) -> None:
     got = _graph_compare(str(bundle), code, concepts, states, tmp / "graph")
     for (name, _), g in zip(states[2:4] + (states[4:5] if base["tags"] else []), got[2:5]):
         expect(0 < len(g["nodes"]) < total, f"{bundle}, {name}: {len(g['nodes'])} of {total} concepts shown")
-    counts = [f"{name} {len(g['nodes'])} concepts · {sum(e[2] == 'link' for e in g['edges'])} links · "
-              f"{sum(e[2] == 'supersedes' for e in g['edges'])} supersedes" for (name, _), g in zip(states, got)]
+    def n(k: int, one: str, many: str) -> str:
+        return f"{k} {one if k == 1 else many}"
+
+    counts = [f"{name}: {n(len(g['nodes']), 'concept', 'concepts')} · "
+              f"{n(sum(e[2] == 'link' for e in g['edges']), 'link', 'links')} · "
+              f"{n(sum(e[2] == 'supersedes' for e in g['edges']), 'supersedes edge', 'supersedes edges')}"
+              for (name, _), g in zip(states, got)]
     print(f"{bundle}: the graph function under node matches the rules: " + "; ".join(counts))
 
 
