@@ -1,6 +1,6 @@
 ---
 name: okf-standard
-description: 'Knowledge of the OKF standard (Google''s Open Knowledge Format v0.1 and v0.2), the differences between them, and the knowledge/3.0 profile for repos (three layers: fragments/, base/, projections/), with the older knowledge/2.0 profile it replaces. Load it when the user asks what OKF is, how to structure knowledge/, which fields the frontmatter carries, which type to use, how to write an ADR/runbook/metric in OKF, or when another okf-* skill needs the spec. Triggers: "OKF", "open knowledge format", "knowledge structure", "knowledge/", "OKF frontmatter", "OKF bundle", "OKF ADR template", "OKF 0.1 vs 0.2", "OKF version".'
+description: 'Knowledge of the OKF standard (Google''s Open Knowledge Format v0.1 and v0.2), the differences between them, and the knowledge/3.0 profile for repos (three layers: fragments/, base/, projections/), with the older knowledge/2.0 profile it replaces. Load it when the user asks what OKF is, how to structure knowledge/, which fields the frontmatter carries, which type to use, how to write an ADR/runbook/metric in OKF, or when another okf-* skill needs the spec. Triggers: “OKF”, “open knowledge format”, “knowledge structure”, “knowledge/”, “OKF frontmatter”, “OKF bundle”, “OKF ADR template”, “OKF 0.1 vs 0.2”, “OKF version”.'
 ---
 
 # OKF standard · knowledge profile

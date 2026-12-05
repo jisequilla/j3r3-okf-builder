@@ -1,6 +1,6 @@
 ---
 name: okf-ask
-description: Answers questions about the project by reading knowledge/ (an OKF bundle) with progressive disclosure, citing concepts, their status and their trust level. Use when the user asks "why did we decide X?", "how do we operate Y?", "what does Z mean in this project?", "what do we know about…?", "is X still an open question?", "who owns each system?" (a question its Domain Profile maps, answered from the frontmatter with the concepts that lack the field as the gap), "check the knowledge", "okf ask", or when a coding task needs architecture or domain context from the repo.
+description: Answers questions about the project by reading knowledge/ (an OKF bundle) with progressive disclosure, citing concepts, their status and their trust level. Use when the user asks “why did we decide X?”, “how do we operate Y?”, “what does Z mean in this project?”, “what do we know about…?”, “is X still an open question?”, “who owns each system?” (a question its Domain Profile maps, answered from the frontmatter with the concepts that lack the field as the gap), “check the knowledge”, “okf ask”, or when a coding task needs architecture or domain context from the repo.
 ---
 
 # okf-ask

@@ -1,6 +1,6 @@
 ---
 name: okf-fragment
-description: Captures a knowledge fragment in knowledge/fragments/, the record of a meeting, transcript, chat or slide deck kept as it happened, with its date, origin and participants, in the bundle's own type and key names, ready for okf-distill. Use when the user says "capture this meeting", "save this transcript", "record this chat", "keep this conversation", "okf fragment", or shares the notes or transcript of an event that should be kept before it is distilled. Also backfills a missing occurred_at, origin or participants in existing fragments ("backfill fragment fields", "fragments missing participants").
+description: Captures a knowledge fragment in knowledge/fragments/, the record of a meeting, transcript, chat or slide deck kept as it happened, with its date, origin and participants, in the bundle's own type and key names, ready for okf-distill. Use when the user says “capture this meeting”, “save this transcript”, “record this chat”, “keep this conversation”, “okf fragment”, or shares the notes or transcript of an event that should be kept before it is distilled. Also backfills a missing occurred_at, origin or participants in existing fragments (“backfill fragment fields”, “fragments missing participants”).
 ---
 
 # okf-fragment

@@ -1,6 +1,6 @@
 ---
 name: okf-migrate
-description: 'Migrates an OKF bundle between v0.1 and v0.2 in both directions (timestamp↔generated, # Citations↔sources) and from the older profile knowledge/2.0 to knowledge/3.0 (typed directories under base/), detects a bundle''s version and profile and exports downgraded copies for older consumers. Use when the user says "migrate to OKF 0.2", "convert this bundle to 0.1", "which OKF version is this", "okf migrate", "migrate to knowledge/3.0", "export for a v0.1 consumer", or when okf-lint reports LEGACY_*, V02_FIELD_IN_V01, MIXED_VERSIONS or that the profile is outdated.'
+description: 'Migrates an OKF bundle between v0.1 and v0.2 in both directions (timestamp↔generated, # Citations↔sources) and from the older profile knowledge/2.0 to knowledge/3.0 (typed directories under base/), detects a bundle''s version and profile and exports downgraded copies for older consumers. Use when the user says “migrate to OKF 0.2”, “convert this bundle to 0.1”, “which OKF version is this”, “okf migrate”, “migrate to knowledge/3.0”, “export for a v0.1 consumer”, or when okf-lint reports LEGACY_*, V02_FIELD_IN_V01, MIXED_VERSIONS or that the profile is outdated.'
 ---
 
 # okf-migrate

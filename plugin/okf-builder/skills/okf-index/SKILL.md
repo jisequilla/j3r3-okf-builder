@@ -1,6 +1,6 @@
 ---
 name: okf-index
-description: Regenerates the index.md files of knowledge/ from the concepts' frontmatter (grouped by type, with description) and checks whether they are out of date. Use when the user says "regenerate the indexes", "okf index", "update index.md", or after adding/moving/deprecating concepts.
+description: Regenerates the index.md files of knowledge/ from the concepts' frontmatter (grouped by type, with description) and checks whether they are out of date. Use when the user says “regenerate the indexes”, “okf index”, “update index.md”, or after adding/moving/deprecating concepts.
 ---
 
 # okf-index

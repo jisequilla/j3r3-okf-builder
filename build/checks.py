@@ -798,10 +798,32 @@ def _angle_bracket_planted(tmp: Path) -> None:
     print("check_skills.py refuses a < and a > planted in a description, each with one line, and passes one in the body")
 
 
+def _straight_quote_planted(tmp: Path) -> None:
+    """check_skills.py refuses a straight double quote in a description with one line, passes a trigger phrase in curly
+    quotes even when it holds "we", and never counts the delimiters of a double-quoted YAML scalar."""
+    def skill(case: str, description: str) -> Path:
+        root = tmp / f"skills-quote-{case}"
+        (root / "x").mkdir(parents=True)
+        (root / "x" / "SKILL.md").write_text(f"---\nname: x\ndescription: {description}\n---\nBody.\n",
+                                             encoding="utf-8")
+        return root
+
+    got = uv(Path("build/check_skills.py"), skill("straight", 'Use when the user says "okf ask".'), ok=(1,))
+    expect(got == 'x: description holds a straight double quote ("); quote trigger phrases with “ ”\n',
+           f"straight double quote in the description: {got!r}")
+    uv(Path("build/check_skills.py"), skill("curly", "Use when the user says “what do we know about…”."))
+    got = uv(Path("build/check_skills.py"), skill("person", "Reads what we know."), ok=(1,))
+    expect(got == "x: description is not in the third person (we)\n", f"first person in the description: {got!r}")
+    uv(Path("build/check_skills.py"), skill("delimiters", '"Reads the bundle."'))
+    print("check_skills.py refuses a straight double quote planted in a description with one line, passes a curly-quoted "
+          "trigger phrase holding 'we' and a double-quoted YAML scalar")
+
+
 def copilot(tmp: Path) -> None:
     """Copilot pack: every skill exported with its SKILL.md and the @okf agent naming each one; each SKILL.md's
-    frontmatter valid, its description within the limits, in the third person and without angle brackets, the check
-    refusing a < or a > planted in a description and passing one in the body; okf-review's review page item
+    frontmatter valid, its description within the limits, in the third person and without angle brackets or straight
+    double quotes, the check refusing a < or a > planted in a description and passing one in the body, refusing a
+    straight double quote planted in a description and passing a curly-quoted trigger phrase; okf-review's review page item
     replaced by the note, okf_viewer named nowhere in the pack, and the export stopping on okf_viewer planted;
     OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted copy, and the skills that write
     or verify a concept naming it"""
@@ -836,6 +858,7 @@ def copilot(tmp: Path) -> None:
     for skills in (ROOT / PLUGIN / "skills", pack / ".github" / "skills"):
         print(last_line(uv(Path("build/check_skills.py"), skills)))
     _angle_bracket_planted(tmp)
+    _straight_quote_planted(tmp)
 
 
 def builtin_profile(tmp: Path) -> None:
