@@ -1596,17 +1596,14 @@ GRAPH_PLANTS = (
      '    for (const t of c.superseded_by || []) add(t, c.path, "supersedes");\n',
      '    for (const t of c.superseded_by || []) if (t !== c.path && shown.has(t) && shown.has(c.path)) '
      'edges.push({ source: t, target: c.path, kind: "supersedes" });\n'),
-    ("a hub with degree 0 (the 'degree at least 1' test dropped)", "nodes.filter((n) => degree.get(n.id) >= 1)",
-     "nodes.filter(() => true)"),
-    ("a label longer than 30 characters (the whole title returned)", '    return chars.slice(0, 29).join("") + "…";\n',
-     "    return n.title;\n"),
-    ("hub ties broken by localeCompare, not by id in code-unit order", "(a.id < b.id ? -1 : a.id > b.id ? 1 : 0)",
-     "a.id.localeCompare(b.id)"),
-    ("an identifier taken from a title with no colon after it", "/^([A-Z]+-[0-9]+):/", "/^([A-Z]+-[0-9]+)/"),
-    ("an identifier taken from a title starting with lowercase letters", "/^([A-Z]+-[0-9]+):/", "/^([A-Za-z]+-[0-9]+):/"),
+    ("a degree counting one end of an edge only", "    degree.set(e.target, degree.get(e.target) + 1);\n", ""),
+    ("a node carrying a label", "n.degree = degree.get(n.id);", "Object.assign(n, { degree: degree.get(n.id), label: n.title });"),
+    ("a node carrying hub as null", "n.degree = degree.get(n.id);", "Object.assign(n, { degree: degree.get(n.id), hub: null });"),
 )
-GRAPH_HUBS, GRAPH_LABEL = 14, 30
-GRAPH_IDENT_RE = re.compile(r"([A-Z]+-[0-9]+):")
+# Keys a node of the Graph view's data never carries: the view draws no short label and no hub
+GRAPH_GONE_KEYS = ("label", "hub")
+# Words the template never holds: the label and hub rules are gone from the page, not only from the function's output
+GRAPH_GONE_WORDS = ("labelOf", "hubs")
 
 
 def _utf16(s: str) -> bytes:
@@ -1614,19 +1611,10 @@ def _utf16(s: str) -> bytes:
     return s.encode("utf-16-be")
 
 
-def graph_label(path: str, title: str) -> str:
-    """A node's label by okf-1lj.19: the identifier of a title starting with capital letters, a hyphen, digits and a
-    colon; an empty title gives the path's last segment without .md; else the title. Each is cut the same way: up to 30
-    characters (code points) whole, else its first 29 and '…'."""
-    ident = GRAPH_IDENT_RE.match(title)
-    text = path.rsplit("/", 1)[-1].removesuffix(".md") if title == "" else ident.group(1) if ident else title
-    return text if len(text) <= GRAPH_LABEL else text[:GRAPH_LABEL - 1] + "…"
-
-
 def graph_expected(concepts: list[dict], state: dict) -> dict:
     """The Graph view's nodes, edges, legend and tags by the rules of okf-1lj.5, from concepts.json alone. The filters
     apply together; a type that is no text, or empty, is "Untyped"; a title that is no text is "" for the search.
-    attrs: each node's degree, label and hub by the rules of okf-1lj.19, sorted by id."""
+    attrs: each node's degree (the edges at either end of it), sorted by id."""
     q = str(state.get("search") or "").strip().lower()
     hidden, tag = set(state.get("hidden") or []), state.get("tag")
 
@@ -1647,37 +1635,37 @@ def graph_expected(concepts: list[dict], state: dict) -> dict:
         edges |= {(t, c["path"], "supersedes") for t in c["superseded_by"]}
     kept = sorted(e for e in edges if e[0] != e[1] and {e[0], e[1]} <= set(shown))
     degree = {p: sum((e[0] == p) + (e[1] == p) for e in kept) for p in shown}
-    hubs = set(sorted((p for p in shown if degree[p] >= 1), key=lambda p: (-degree[p], _utf16(p)))[:GRAPH_HUBS])
-    titles = {c["path"]: c["title"] if isinstance(c.get("title"), str) else "" for c in admitted}
     return {"nodes": sorted(shown), "edges": kept,
-            "attrs": sorted(({"id": p, "degree": degree[p], "label": graph_label(p, titles[p]), "hub": p in hubs}
-                             for p in shown), key=lambda a: a["id"]),
+            "attrs": sorted(({"id": p, "degree": degree[p]} for p in shown), key=lambda a: a["id"]),
             "legend": [{"type": t, "count": counts[t], "hidden": t in hidden} for t in sorted(counts, key=_utf16)],
             "tags": sorted({t for c in admitted for t in c.get("tags", [])}, key=_utf16)}
 
 
 def _graph_run(code: str, concepts: list[dict], states: list[dict], tmp: Path) -> list[dict]:
-    """okfGraphModel run with node on each state, its nodes and edges as sorted lists (a duplicate kept), and each
-    node's degree, label and hub as a whole value (a key it lacks is None)."""
+    """okfGraphModel run with node on each state, its nodes and edges as sorted lists (a duplicate kept), each node's
+    degree as a whole value (a key it lacks is None), and the nodes carrying a key of GRAPH_GONE_KEYS, whatever its
+    value, null included."""
     tmp.mkdir(parents=True, exist_ok=True)
     (tmp / "model.js").write_text(code + GRAPH_HARNESS, encoding="utf-8")
     (tmp / "input.json").write_text(json.dumps({"concepts": concepts, "states": states}), encoding="utf-8")
     out = json.loads(run("node", tmp / "model.js", tmp / "input.json"))
     return [{"nodes": sorted(n["id"] for n in r["nodes"]),
              "edges": sorted((e["source"], e["target"], e["kind"]) for e in r["edges"]),
-             "attrs": sorted(({"id": n["id"], "degree": n.get("degree"), "label": n.get("label"), "hub": n.get("hub")}
-                              for n in r["nodes"]), key=lambda a: a["id"]),
+             "attrs": sorted(({"id": n["id"], "degree": n.get("degree")} for n in r["nodes"]), key=lambda a: a["id"]),
+             "gone": sorted((n["id"], k) for n in r["nodes"] for k in GRAPH_GONE_KEYS if k in n),
              "legend": r["legend"], "tags": r["tags"]} for r in out]
 
 
 def graph_never(label: str, name: str, g: dict) -> None:
-    """What the Graph view never shows, whatever the rules: a hub with degree 0, a label over 30 characters."""
-    idle = [a["id"] for a in g["attrs"] if a["hub"] and not a["degree"]]
-    if idle:
-        raise Fail(f"{label}, {name}: a hub with degree 0: {idle[:3]}")
-    long = [a["label"] for a in g["attrs"] if not isinstance(a["label"], str) or len(a["label"]) > GRAPH_LABEL]
-    if long:
-        raise Fail(f"{label}, {name}: a label not text or longer than {GRAPH_LABEL} characters: {long[:2]}")
+    """What the Graph view's data never holds: a node with a key label or hub, whatever its value."""
+    if g["gone"]:
+        raise Fail(f"{label}, {name}: a node carries a key the view no longer has: {g['gone'][:3]}")
+
+
+def graph_words(page: str, where: str) -> None:
+    """The template holds none of GRAPH_GONE_WORDS."""
+    held = [w for w in GRAPH_GONE_WORDS if w in page]
+    expect(not held, f"{where}: the template still holds {held}")
 
 
 def _graph_compare(label: str, code: str, concepts: list[dict], states: list[tuple[str, dict]], tmp: Path) -> list[dict]:
@@ -1740,23 +1728,12 @@ _GEDGES = [("/base/a.md", "/base/b.md", "link"), ("/base/b.md", "/base/a.md", "l
            ("/base/s.md", "/base/c.md", "supersedes"), ("/base/s.md", "/base/f.md", "supersedes"),
            ("/base/g.md", "/base/s.md", "link")]
 _GDECISIONS = ("/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md", "/base/s.md")
-# Sixteen nodes of degree 2, linked in pairs /base/A.md <-> /base/a.md and so on, listed from h back to A: the 14 hubs
-# are the first by id in code-unit order (capitals first), where localeCompare would take g and G instead of g and h
-GRAPH_TIES = [_gc(f"/base/{x}.md", "Term", x, links=[f"/base/{x.swapcase()}.md"]) for x in "hHgGfFeEdDcCbBaA"]
-GRAPH_TIE_HUBS = ["/base/A.md", "/base/B.md", "/base/C.md", "/base/D.md", "/base/E.md", "/base/F.md", "/base/G.md",
-                  "/base/H.md", "/base/a.md", "/base/b.md", "/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md"]
-# okf-1lj.19's table A in the defaults, written out: path: (degree, label, hub). Twelve nodes have degree 1 or more,
-# fewer than 14, so each of them is a hub and no node of degree 0 is.
+# Each node's degree in the defaults, written out: path: degree
 GRAPH_ATTRS = {
-    "/base/s.md": (9, "SDR-0015", True), "/base/c.md": (7, "Platform package exporters", True),
-    "/base/f.md": (6, "OKF standard: profile knowled…", True), "/base/terms/a.md": (0, "a", False),
-    "/base/g.md": (2, "<b>Markup</b>", True), "/base/Z.md": (0, "Z", False), "/base/n.md": (1, "n", True),
-    "/base/u.md": (0, "\U0001F642" * 30, False), "/base/a.md": (4, "Alpha", True), "/base/b.md": (2, "Beta", True),
-    "/base/terms/a-file-name-of-more-than-thirty-characters.md": (0, "a-file-name-of-more-than-thir…", False),
-    "/base/v.md": (0, "ABCDEFGHIJKLMNOPQRSTUVWXYZABC…", False),
-    "/base/w.md": (0, "ADR-0017 no colon here", False), "/base/x.md": (0, "adr-0018: lowercase", False),
-    "/base/d.md": (1, "Delta", True), "/base/e.md": (1, "Epsilon", True), "/base/h.md": (2, "Eta", True),
-    "/base/i.md": (2, "Iota", True), "/project.md": (1, "Project", True),
+    "/base/s.md": 9, "/base/c.md": 7, "/base/f.md": 6, "/base/terms/a.md": 0, "/base/g.md": 2, "/base/Z.md": 0,
+    "/base/n.md": 1, "/base/u.md": 0, "/base/a.md": 4, "/base/b.md": 2,
+    "/base/terms/a-file-name-of-more-than-thirty-characters.md": 0, "/base/v.md": 0, "/base/w.md": 0, "/base/x.md": 0,
+    "/base/d.md": 1, "/base/e.md": 1, "/base/h.md": 2, "/base/i.md": 2, "/project.md": 1,
 }
 # (state name, state, nodes, edges): the table's rows by name
 GRAPH_CASES = [
@@ -1789,8 +1766,18 @@ GRAPH_CASES = [
 
 def graph_check(tmp: Path) -> None:
     """okfGraphModel, run with node, against the rules on the synthetic list (whose expected nodes and edges are written
-    out) and on each bundle's concepts.json; then each planted bug turns the synthetic check red."""
-    code = GRAPH_MODEL_RE.findall((ROOT / REF / "viewer" / "index.html").read_text(encoding="utf-8"))
+    out) and on each bundle's concepts.json; then each planted bug turns the synthetic check red. The template holds
+    none of GRAPH_GONE_WORDS, a copy holding either failing the check."""
+    page = (ROOT / REF / "viewer" / "index.html").read_text(encoding="utf-8")
+    graph_words(page, "the template")
+    for w in GRAPH_GONE_WORDS:
+        try:
+            graph_words(page + f"<!-- {w} -->\n", f"a copy holding {w}")
+        except Fail as e:
+            print(f"planted {w} in a copy of the template: red ({e})")
+        else:
+            raise Fail(f"graph_words passes on a copy of the template holding {w}")
+    code = GRAPH_MODEL_RE.findall(page)
     expect(len(code) == 1 and "function okfGraphModel(" in code[0],
            "the template holds no one <script id=\"okf-graph-model\"> block defining okfGraphModel")
     code = code[0]
@@ -1807,16 +1794,13 @@ def graph_check(tmp: Path) -> None:
            and got[0]["tags"] == ["<i>t</i>", "x", "y"] and got[2]["legend"][0]["hidden"] is True,
            f"synthetic: the legend or tags are {got[0]['legend']} {got[0]['tags']}")
     print(f"synthetic list: the graph function under node gives the table's nodes and edges in {len(states)} states")
-    table_a = [{"id": p, "degree": d, "label": lab, "hub": hub} for p, (d, lab, hub) in sorted(GRAPH_ATTRS.items())]
-    expect(graph_expected(GRAPH_SYNTHETIC, {})["attrs"] == table_a, "synthetic, defaults: the rules do not give table A's "
-           f"degree, label and hub: {graph_expected(GRAPH_SYNTHETIC, {})['attrs']}")
-    expect(got[0]["attrs"] == table_a, f"synthetic, defaults: the graph function gives {got[0]['attrs']}, not table A")
-    print(f"synthetic list: the graph function gives table A's degree, label and hub for each of the {len(table_a)} nodes "
-          f"in the defaults ({sum(a['hub'] for a in table_a)} hubs, every node of degree 1 or more), and the rules' in every state")
-    ties = _graph_compare("ties", code, GRAPH_TIES, [("defaults", {})], tmp / "graph")[0]["attrs"]
-    expect(sorted(a["id"] for a in ties if a["hub"]) == GRAPH_TIE_HUBS and {a["degree"] for a in ties} == {2},
-           f"ties: the graph function's hubs are {[a['id'] for a in ties if a['hub']]}, not {GRAPH_TIE_HUBS}")
-    print(f"ties: 16 nodes of degree 2, the 14 hubs by id in code-unit order: {', '.join(p[6:-3] for p in GRAPH_TIE_HUBS)}")
+    degrees = [{"id": p, "degree": d} for p, d in sorted(GRAPH_ATTRS.items())]
+    expect(graph_expected(GRAPH_SYNTHETIC, {})["attrs"] == degrees, "synthetic, defaults: the rules do not give the "
+           f"degrees written out: {graph_expected(GRAPH_SYNTHETIC, {})['attrs']}")
+    expect(got[0]["attrs"] == degrees,
+           f"synthetic, defaults: the graph function gives {got[0]['attrs']}, not the degrees written out")
+    print(f"synthetic list: the graph function gives the degree written out for each of the {len(degrees)} nodes in the "
+          f"defaults, and the rules' in every state; no node carries a key {' or '.join(GRAPH_GONE_KEYS)}")
     untagged = [dict(c, tags=[]) for c in GRAPH_SYNTHETIC]
     bare = _graph_compare("synthetic, no tag", code, untagged, states, tmp / "graph")
     expect(all(g["tags"] == [] for g in bare), f"synthetic, no tag: the tags are {[g['tags'] for g in bare]}, not []")
@@ -1825,11 +1809,10 @@ def graph_check(tmp: Path) -> None:
         expect(code.count(old) == 1, f"the graph function does not hold the text to plant {what} in: {old!r}")
         try:
             _graph_compare("synthetic", code.replace(old, new), GRAPH_SYNTHETIC, states, tmp / "graph")
-            _graph_compare("ties", code.replace(old, new), GRAPH_TIES, [("defaults", {})], tmp / "graph")
         except Fail as e:
             print(f"planted {what}: red (…{str(e)[-150:]})")
         else:
-            raise Fail(f"the synthetic and ties checks pass with {what} planted in the graph function")
+            raise Fail(f"the synthetic check passes with {what} planted in the graph function")
 
 
 def graph_bundle(bundle: Path, concepts: list[dict], tmp: Path) -> None:
@@ -1886,7 +1869,8 @@ def graph_radius(page: str, tmp: Path) -> tuple[list[float], list[float]]:
 
 VIEWER_DOCTYPE, VIEWER_CHARSET = "<!DOCTYPE html>", '<meta charset="utf-8">'
 VIEWER_VIEWS = ("round", "all", "fragments", "deprecated", "open", "graph")
-VIEWER_ID_RE = re.compile(r"""\bid=\\?["'`]([^"'`\\]*)|\.attr\(\s*["'`]id["'`]\s*,\s*["'`]([^"'`]*)|\.id\s*=\s*["'`]([^"'`]*)""")
+VIEWER_ID_RE = re.compile(r"""\bid=\\?["'`]([^"'`\\]*)|\.attr\(\s*["'`]id["'`]\s*,\s*["'`]([^"'`]*)|\.id\s*=\s*["'`]([^"'`]*)"""
+                          r"""|\bsetAttribute\(\s*["'`]id["'`]\s*,\s*["'`]([^"'`]*)|\bid=(?![\\"'`=])([^\s"'`\\<>=/]+)""")
 
 
 def viewer_ids(template: Path) -> list[str]:
@@ -1903,15 +1887,19 @@ def viewer_ids(template: Path) -> list[str]:
 
 VIEWER_LINKS_INPUT = '<label><input type="checkbox" id="g-links" ${S.graph.links ? "checked" : ""}> Show links</label>'
 VIEWER_LINKS_STATE = "graph: { links: true, "
+VIEWER_FRAGMENTS_INPUT = '<label><input type="checkbox" id="g-frag" ${S.graph.fragments ? "checked" : ""}> Show fragments</label>'
+VIEWER_LINKS_AFTER_RE = re.compile(re.escape(VIEWER_FRAGMENTS_INPUT) + r"\s*" + re.escape(VIEWER_LINKS_INPUT))
 
 
 def viewer_links(template: Path) -> None:
     """The Graph view's controls hold one checkbox with id g-links, labelled 'Show links', checked from the state
-    S.graph.links, which the page starts at true: the switch is on by default and on again after a reload."""
+    S.graph.links, which the page starts at true: the switch is on by default and on again after a reload. It comes
+    right after the 'Show fragments' checkbox, nothing but white space between them."""
     page = template.read_text(encoding="utf-8")
     expect(page.count('id="g-links"') == 1, f"{template}: the page does not hold exactly one element with id g-links")
     expect(VIEWER_LINKS_INPUT in page, f"{template}: g-links is not a checkbox labelled 'Show links', checked from "
            f"S.graph.links: {VIEWER_LINKS_INPUT}")
+    expect(VIEWER_LINKS_AFTER_RE.search(page), f"{template}: 'Show links' does not come right after 'Show fragments'")
     expect(page.count(VIEWER_LINKS_STATE) == 1, f"{template}: S.graph does not start with links: true "
            f"({VIEWER_LINKS_STATE!r}), so 'Show links' is not checked by default")
 
@@ -1935,16 +1923,18 @@ def viewer(tmp: Path) -> None:
     each concept carries tags, a list of text; the page's Graph view takes its nodes, edges, legend and tags from one
     function of the template, run with node (the step fails when node is not on PATH) on a synthetic list covering each
     rule, on that list with no tag (its tags []) and on both bundles' concepts.json, against the rules computed here,
-    and each of two planted bugs turns it red; each node's degree, label and hub (okf-1lj.19), computed here by the same
-    rules, equal the function's as whole values in every state, the synthetic list giving table A's values written out,
-    never a hub of degree 0 nor a label over 30 characters, hub ties broken by id in code-unit order on a list of
-    sixteen nodes of degree 2, an identifier label only from a title starting with capital letters whose identifier
-    ends in a colon, a planted bug of each turning it red; neither okf-review's
+    and each of two planted bugs turns it red; each node's degree, computed here by the same rules, equals the
+    function's as a whole value in every state, the synthetic list giving the degrees written out, a degree counting one
+    end of an edge only turning it red; no node carries a key label or hub, whatever its value, a planted label and a
+    planted hub of null each turning it red, and the template holds neither labelOf nor hubs, a copy holding either
+    failing the check; neither okf-review's
     SKILL.md nor okf_viewer.py holds '~~'; the template's first line is <!DOCTYPE html> and <meta charset="utf-8"> lies
     within its first 1,024 bytes, a copy without either failing the check; the Graph view's node radius grows with degree
     and every fragment is drawn smaller than every concept, at any degree, a planted radius of up to 11 px failing the
-    check; no element's id equals a view's hash name, a copy with id="graph" failing the check; the Graph view holds one
-    checkbox g-links labelled 'Show links', checked by default, a copy without it or starting unchecked failing the check"""
+    check; no element's id equals a view's hash name, whether written id="…", id=… unquoted, .attr("id", …), .id = … or
+    setAttribute("id", …), a copy with each of id="graph", id=graph and setAttribute("id", "graph") failing the check;
+    the Graph view holds one checkbox g-links labelled 'Show links', checked by default, right after 'Show fragments', a
+    copy without it, starting unchecked or placed before 'Show fragments' failing the check"""
     import zipfile
 
     expect(shutil.which("node"), "node is not on PATH: the viewer step runs the Knowledge Viewer's graph function "
@@ -1982,28 +1972,40 @@ def viewer(tmp: Path) -> None:
           f"{min(concept)}–{max(concept)} px, each growing with degree, every fragment smaller than every concept")
     ids = viewer_ids(template)
     expect('id="g-pane"' in page, 'the template does not hold id="g-pane", the Graph view\'s pane')
-    planted_id = tmp / "viewer-head" / "id-graph.html"
-    planted_id.write_text(page.replace('id="g-pane"', 'id="graph"', 1), encoding="utf-8")
-    try:
-        viewer_ids(planted_id)
-    except Fail:
-        pass
-    else:
-        raise Fail('viewer_ids passes on a copy of the template where the Graph view\'s pane has id="graph"')
-    print(f"no id of the template's {len(ids)} equals a view's hash name; the check fails on a copy with id=\"graph\"")
+    for name, written, planted_text in (
+            ("id-graph", 'id="graph"', page.replace('id="g-pane"', 'id="graph"', 1)),
+            ("id-graph-unquoted", "id=graph", page.replace('id="g-pane"', "id=graph", 1)),
+            ("set-attribute-graph", 'setAttribute("id", "graph")',
+             page.replace("  const $ = (id) =>", '  document.body.setAttribute("id", "graph");\n  const $ = (id) =>', 1))):
+        expect(planted_text != page, f"the template holds no text to plant {written} in")
+        planted_id = tmp / "viewer-head" / f"{name}.html"
+        planted_id.write_text(planted_text, encoding="utf-8")
+        try:
+            viewer_ids(planted_id)
+        except Fail as e:
+            print(f"planted {written}: red (…{str(e)[-60:]})")
+        else:
+            raise Fail(f"viewer_ids passes on a copy of the template holding {written}")
+    print(f"no id of the template's {len(ids)} equals a view's hash name; the check fails on a copy with each of "
+          "id=\"graph\", id=graph and setAttribute(\"id\", \"graph\")")
     viewer_links(template)
+    misplaced = page.replace("\n        " + VIEWER_LINKS_INPUT, "", 1).replace(
+        "\n        " + VIEWER_FRAGMENTS_INPUT, "\n        " + VIEWER_LINKS_INPUT + "\n        " + VIEWER_FRAGMENTS_INPUT, 1)
     for name, planted_text in (("without-g-links", page.replace(VIEWER_LINKS_INPUT, "", 1)),
-                               ("g-links-off", page.replace(VIEWER_LINKS_STATE, "graph: { links: false, ", 1))):
+                               ("g-links-off", page.replace(VIEWER_LINKS_STATE, "graph: { links: false, ", 1)),
+                               ("g-links-before-fragments", misplaced)):
+        expect(planted_text != page, f"the template holds no text to plant {name} in")
         planted_links = tmp / "viewer-head" / f"{name}.html"
         planted_links.write_text(planted_text, encoding="utf-8")
         try:
             viewer_links(planted_links)
-        except Fail:
-            pass
+        except Fail as e:
+            print(f"planted {name}: red (…{str(e)[-90:]})")
         else:
             raise Fail(f"viewer_links passes on a copy of the template {name.replace('-', ' ')}")
-    print("the Graph view holds one checkbox g-links, labelled 'Show links' and checked by default; the check fails on a "
-          "copy without it and on a copy where it starts unchecked")
+    print("the Graph view holds one checkbox g-links, labelled 'Show links', checked by default and right after 'Show "
+          "fragments'; the check fails on a copy without it, on a copy where it starts unchecked and on a copy where it "
+          "comes before 'Show fragments'")
     for bundle, name, conflict_logs in ((Path("knowledge"), "OKF Builder", ["/conflict-log.md"]),
                                         (EX, "Demo Payments", [])):
         out = tmp / "viewer" / bundle.as_posix().replace("/", "-")
