@@ -502,7 +502,7 @@ function okfGraphModel(concepts, state) {
       <div class="g-legend" aria-label="Types: each one shows or hides its concepts">${m.legend.map((l) =>
         `<button class="g-key" data-type="${esc(l.type)}" aria-pressed="${l.hidden ? "false" : "true"}"><i style="background:${colour.get(l.type)}"></i>${esc(l.type)} · ${l.count}</button>`).join("")}</div>`;
     if (S.graph.sim) S.graph.sim.stop();
-    if (S.graph.view) clearTimeout(S.graph.view.tap);
+    if (S.graph.view) { clearTimeout(S.graph.view.tap); S.graph.view.ro?.disconnect(); }
     const svg = d3.select(box).append("svg").attr("class", "g-svg").classed("nolinks", !S.graph.links).attr("role", "img")
       .attr("aria-label", `${m.nodes.length} concepts and ${m.edges.length} edges`);
     const r0 = svg.node().getBoundingClientRect();
@@ -525,7 +525,9 @@ function okfGraphModel(concepts, state) {
     // A click on the background closes the card once no second click follows: a double-click zooms in and keeps it open.
     svg.on("click", (ev) => {
       clearTimeout(v.tap);
-      if (ev.target === svg.node() && ev.detail < 2) v.tap = setTimeout(closeCard, 250);
+      if (ev.target !== svg.node() || ev.detail > 1) return;
+      const open = S.current;
+      v.tap = setTimeout(() => { if (S.view === "graph" && S.current === open) closeCard(); }, 450);
     });
     const edge = root.append("g").selectAll("line").data(edges).join("line")
       .attr("class", (e) => e.kind === "supersedes" ? "g-edge sup" : "g-edge");
@@ -561,6 +563,7 @@ function okfGraphModel(concepts, state) {
       if (!v.moved) fitGraph(v, false);
     });
     S.graph.view = v;
+    if (window.ResizeObserver) { v.ro = new ResizeObserver(() => resizeGraph()); v.ro.observe(svg.node()); }
     S.graph.focus = { node, edge, svg };
     markGraph();
   }
