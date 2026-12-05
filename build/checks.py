@@ -791,15 +791,17 @@ def _angle_bracket_planted(tmp: Path) -> None:
     got = uv(Path("build/check_skills.py"), skill("description", "Renders projections/<slug>/ of a bundle.", "Body."),
              ok=(1,))
     expect(got == "x: description holds an angle bracket (<, >)\n", f"angle bracket in the description: {got!r}")
+    got = uv(Path("build/check_skills.py"), skill("greater", "Compares a > b.", "Body."), ok=(1,))
+    expect(got == "x: description holds an angle bracket (<, >)\n", f"closing angle bracket in the description: {got!r}")
     uv(Path("build/check_skills.py"), skill("body", "Renders the projections/ directory of a bundle.",
                                             "Run it on <bundle>."))
-    print("check_skills.py refuses an angle bracket planted in a description with one line, and passes one in the body")
+    print("check_skills.py refuses a < and a > planted in a description, each with one line, and passes one in the body")
 
 
 def copilot(tmp: Path) -> None:
     """Copilot pack: every skill exported with its SKILL.md and the @okf agent naming each one; each SKILL.md's
     frontmatter valid, its description within the limits, in the third person and without angle brackets, the check
-    refusing a bracket planted in a description and passing one in the body; okf-review's review page item
+    refusing a < or a > planted in a description and passing one in the body; okf-review's review page item
     replaced by the note, okf_viewer named nowhere in the pack, and the export stopping on okf_viewer planted;
     OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted copy, and the skills that write
     or verify a concept naming it"""
@@ -917,7 +919,9 @@ def workflows(tmp: Path) -> None:
     its last line names only the sessions it placed; okf-layer-ticket.js starts with export const meta as a pure literal
     and, run with node (the step fails when node is not on PATH) with stubbed agents, gives the returns, agents called
     and prompts of okf-u00's tables: a classifier ruling owner, or not_blocking quoting an item of the bar, goes to
-    for_owner and never to a fix agent; a rebase whose other changed files main already holds keeps its reviewed_sha;
+    for_owner and never to a fix agent; a rebase whose other changed files main already holds keeps its reviewed_sha,
+    and the rebase prompt says such a file is not a finding and does not make only_conflicting false, and that any
+    line added or altered outside the conflicting files is;
     fix agents and a resumed builder work on a detached HEAD; each of three planted bugs turns it red"""
     expect(shutil.which("node"), "node is not on PATH: the workflows step runs .claude/workflows/okf-layer-ticket.js "
            "with node and stubbed agents; install node and run it again")
@@ -1347,6 +1351,10 @@ def _lt_run(script: Path, tmp: Path) -> tuple[list[str], list[dict]]:
     return failed, calls
 
 
+# What the rebase prompt says of already_on_main and of a finding, each of which the reviewer must be told
+REBASE_WORDS = ("it is not a finding", "it does not make only_conflicting false",
+                "any line added or altered outside the conflicting files is a finding")
+
 # Bugs planted in the script, each of which the cases must catch: (what, text in the script, replacement, cases red)
 LT_PLANTS = (
     ("a ruling with outcome owner treated as blocking", "if (r.outcome === 'blocking') return 'blocking'",
@@ -1379,11 +1387,14 @@ def _layer_ticket(tmp: Path) -> None:
     required = (rebase["schema"] or {}).get("required", [])
     expect("already_on_main" in required, f"the REBASE schema does not require already_on_main: {required}")
     expect("already_on_main" in rebase["prompt"], "the rebase prompt does not name already_on_main")
+    for words in REBASE_WORDS:
+        expect(words in rebase["prompt"], f"the rebase prompt does not say {words!r}")
     classify = next(c["prompt"] for c in calls[names.index("A1")] if c["label"] == LT_LABELS["k0"])
     words = ("outcome blocking when", "owner when", "not_blocking otherwise", 'a not_blocking ruling quotes bar_item "none"')
     expect(all(w in classify for w in words), f"the classifier's prompt does not name each of {words}")
     print(f"{LAYER_TICKET} under node: meta a pure literal; {len(names)} stubbed runs match tables A, B and C;"
-          " the REBASE schema requires already_on_main; the classifier's prompt names the three outcomes and \"none\"")
+          " the REBASE schema requires already_on_main and the rebase prompt says how it is read;"
+          " the classifier's prompt names the three outcomes and \"none\"")
     for what, old, new, red in LT_PLANTS:
         expect(src.count(old) == 1, f"{LAYER_TICKET} holds {old!r} {src.count(old)} times, not once, to plant {what}")
         planted = tmp / "layer-ticket" / "planted.js"
@@ -1571,6 +1582,10 @@ def graph_check(tmp: Path) -> None:
            and got[0]["tags"] == ["<i>t</i>", "x", "y"] and got[2]["legend"][0]["hidden"] is True,
            f"synthetic: the legend or tags are {got[0]['legend']} {got[0]['tags']}")
     print(f"synthetic list: the graph function under node gives the table's nodes and edges in {len(states)} states")
+    untagged = [dict(c, tags=[]) for c in GRAPH_SYNTHETIC]
+    bare = _graph_compare("synthetic, no tag", code, untagged, states, tmp / "graph")
+    expect(all(g["tags"] == [] for g in bare), f"synthetic, no tag: the tags are {[g['tags'] for g in bare]}, not []")
+    print(f"synthetic list with no tag: the graph function gives tags [] in {len(states)} states")
     for what, old, new in GRAPH_PLANTS:
         expect(code.count(old) == 1, f"the graph function does not hold the text to plant {what} in: {old!r}")
         try:
@@ -1617,7 +1632,8 @@ def viewer(tmp: Path) -> None:
     on (dirty), the check failing on a copy without that sentence; just viewer rewrites dist/viewer/ on a second run;
     each concept carries tags, a list of text; the page's Graph view takes its nodes, edges, legend and tags from one
     function of the template, run with node (the step fails when node is not on PATH) on a synthetic list covering each
-    rule and on both bundles' concepts.json, against the rules computed here, and each of two planted bugs turns it red"""
+    rule, on that list with no tag (its tags []) and on both bundles' concepts.json, against the rules computed here,
+    and each of two planted bugs turns it red; neither okf-review's SKILL.md nor okf_viewer.py holds '~~'"""
     import zipfile
 
     expect(shutil.which("node"), "node is not on PATH: the viewer step runs the Knowledge Viewer's graph function "
@@ -1718,6 +1734,9 @@ def viewer(tmp: Path) -> None:
     else:
         raise Fail("review_dirty passes on a copy of okf-review without the (dirty) sentence")
     print("okf-review's review page item says to commit and build again on (dirty); the check fails on a copy without it")
+    for f in (PLUGIN / "skills" / "okf-review" / "SKILL.md", S / "okf_viewer.py"):
+        expect("~~" not in text(f), f"{f} holds '~~'")
+    print("okf-review's SKILL.md and okf_viewer.py hold no '~~'")
 
     concepts = ROOT / "dist" / "viewer" / "concepts.json"
     run("just", "viewer")
