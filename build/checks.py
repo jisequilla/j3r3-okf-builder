@@ -1751,6 +1751,21 @@ def viewer_ids(template: Path) -> list[str]:
     return ids
 
 
+VIEWER_LINKS_INPUT = '<label><input type="checkbox" id="g-links" ${S.graph.links ? "checked" : ""}> Show links</label>'
+VIEWER_LINKS_STATE = "graph: { links: true, "
+
+
+def viewer_links(template: Path) -> None:
+    """The Graph view's controls hold one checkbox with id g-links, labelled 'Show links', checked from the state
+    S.graph.links, which the page starts at true: the switch is on by default and on again after a reload."""
+    page = template.read_text(encoding="utf-8")
+    expect(page.count('id="g-links"') == 1, f"{template}: the page does not hold exactly one element with id g-links")
+    expect(VIEWER_LINKS_INPUT in page, f"{template}: g-links is not a checkbox labelled 'Show links', checked from "
+           f"S.graph.links: {VIEWER_LINKS_INPUT}")
+    expect(page.count(VIEWER_LINKS_STATE) == 1, f"{template}: S.graph does not start with links: true "
+           f"({VIEWER_LINKS_STATE!r}), so 'Show links' is not checked by default")
+
+
 def viewer_head(template: Path) -> None:
     """The template's first line is <!DOCTYPE html> (standards mode) and <meta charset="utf-8"> lies within its first
     1,024 bytes, where a browser looks for the charset, so a page served as a plain file reads as UTF-8."""
@@ -1778,7 +1793,8 @@ def viewer(tmp: Path) -> None:
     SKILL.md nor okf_viewer.py holds '~~'; the template's first line is <!DOCTYPE html> and <meta charset="utf-8"> lies
     within its first 1,024 bytes, a copy without either failing the check; the Graph view's node radius grows with degree
     and every fragment is drawn smaller than every concept, at any degree, a planted radius of up to 11 px failing the
-    check; no element's id equals a view's hash name, a copy with id="graph" failing the check"""
+    check; no element's id equals a view's hash name, a copy with id="graph" failing the check; the Graph view holds one
+    checkbox g-links labelled 'Show links', checked by default, a copy without it or starting unchecked failing the check"""
     import zipfile
 
     expect(shutil.which("node"), "node is not on PATH: the viewer step runs the Knowledge Viewer's graph function "
@@ -1825,6 +1841,19 @@ def viewer(tmp: Path) -> None:
     else:
         raise Fail('viewer_ids passes on a copy of the template where the Graph view\'s pane has id="graph"')
     print(f"no id of the template's {len(ids)} equals a view's hash name; the check fails on a copy with id=\"graph\"")
+    viewer_links(template)
+    for name, planted_text in (("without-g-links", page.replace(VIEWER_LINKS_INPUT, "", 1)),
+                               ("g-links-off", page.replace(VIEWER_LINKS_STATE, "graph: { links: false, ", 1))):
+        planted_links = tmp / "viewer-head" / f"{name}.html"
+        planted_links.write_text(planted_text, encoding="utf-8")
+        try:
+            viewer_links(planted_links)
+        except Fail:
+            pass
+        else:
+            raise Fail(f"viewer_links passes on a copy of the template {name.replace('-', ' ')}")
+    print("the Graph view holds one checkbox g-links, labelled 'Show links' and checked by default; the check fails on a "
+          "copy without it and on a copy where it starts unchecked")
     for bundle, name, conflict_logs in ((Path("knowledge"), "OKF Builder", ["/conflict-log.md"]),
                                         (EX, "Demo Payments", [])):
         out = tmp / "viewer" / bundle.as_posix().replace("/", "-")
