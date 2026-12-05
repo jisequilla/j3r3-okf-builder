@@ -1446,7 +1446,15 @@ GRAPH_PLANTS = (
      '    for (const t of c.superseded_by || []) add(t, c.path, "supersedes");\n',
      '    for (const t of c.superseded_by || []) if (t !== c.path && shown.has(t) && shown.has(c.path)) '
      'edges.push({ source: t, target: c.path, kind: "supersedes" });\n'),
+    ("a hub with degree 0 (the 'degree at least 1' test dropped)", "nodes.filter((n) => degree.get(n.id) >= 1)",
+     "nodes.filter(() => true)"),
+    ("a label longer than 30 characters (the whole title returned)", '    return chars.slice(0, 29).join("") + "…";\n',
+     "    return n.title;\n"),
+    ("hub ties broken by localeCompare, not by id in code-unit order", "(a.id < b.id ? -1 : a.id > b.id ? 1 : 0)",
+     "a.id.localeCompare(b.id)"),
 )
+GRAPH_HUBS, GRAPH_LABEL = 14, 30
+GRAPH_IDENT_RE = re.compile(r"([A-Z]+-[0-9]+):")
 
 
 def _utf16(s: str) -> bytes:
@@ -1454,9 +1462,19 @@ def _utf16(s: str) -> bytes:
     return s.encode("utf-16-be")
 
 
+def graph_label(path: str, title: str) -> str:
+    """A node's label by okf-1lj.19: the identifier of a title starting with capital letters, a hyphen, digits and a
+    colon; an empty title gives the path's last segment without .md; else the title. Each is cut the same way: up to 30
+    characters (code points) whole, else its first 29 and '…'."""
+    ident = GRAPH_IDENT_RE.match(title)
+    text = path.rsplit("/", 1)[-1].removesuffix(".md") if title == "" else ident.group(1) if ident else title
+    return text if len(text) <= GRAPH_LABEL else text[:GRAPH_LABEL - 1] + "…"
+
+
 def graph_expected(concepts: list[dict], state: dict) -> dict:
     """The Graph view's nodes, edges, legend and tags by the rules of okf-1lj.5, from concepts.json alone. The filters
-    apply together; a type that is no text, or empty, is "Untyped"; a title that is no text is "" for the search."""
+    apply together; a type that is no text, or empty, is "Untyped"; a title that is no text is "" for the search.
+    attrs: each node's degree, label and hub by the rules of okf-1lj.19, sorted by id."""
     q = str(state.get("search") or "").strip().lower()
     hidden, tag = set(state.get("hidden") or []), state.get("tag")
 
@@ -1475,27 +1493,47 @@ def graph_expected(concepts: list[dict], state: dict) -> dict:
         edges |= {(c["path"], t, "link") for t in c["links"]}
         edges |= {(c["path"], t, "supersedes") for t in c["supersedes"]}
         edges |= {(t, c["path"], "supersedes") for t in c["superseded_by"]}
-    return {"nodes": sorted(shown), "edges": sorted(e for e in edges if e[0] != e[1] and {e[0], e[1]} <= set(shown)),
+    kept = sorted(e for e in edges if e[0] != e[1] and {e[0], e[1]} <= set(shown))
+    degree = {p: sum((e[0] == p) + (e[1] == p) for e in kept) for p in shown}
+    hubs = set(sorted((p for p in shown if degree[p] >= 1), key=lambda p: (-degree[p], _utf16(p)))[:GRAPH_HUBS])
+    titles = {c["path"]: c["title"] if isinstance(c.get("title"), str) else "" for c in admitted}
+    return {"nodes": sorted(shown), "edges": kept,
+            "attrs": sorted(({"id": p, "degree": degree[p], "label": graph_label(p, titles[p]), "hub": p in hubs}
+                             for p in shown), key=lambda a: a["id"]),
             "legend": [{"type": t, "count": counts[t], "hidden": t in hidden} for t in sorted(counts, key=_utf16)],
             "tags": sorted({t for c in admitted for t in c.get("tags", [])}, key=_utf16)}
 
 
 def _graph_run(code: str, concepts: list[dict], states: list[dict], tmp: Path) -> list[dict]:
-    """okfGraphModel run with node on each state, its nodes and edges as sorted lists (a duplicate kept)."""
+    """okfGraphModel run with node on each state, its nodes and edges as sorted lists (a duplicate kept), and each
+    node's degree, label and hub as a whole value (a key it lacks is None)."""
     tmp.mkdir(parents=True, exist_ok=True)
     (tmp / "model.js").write_text(code + GRAPH_HARNESS, encoding="utf-8")
     (tmp / "input.json").write_text(json.dumps({"concepts": concepts, "states": states}), encoding="utf-8")
     out = json.loads(run("node", tmp / "model.js", tmp / "input.json"))
     return [{"nodes": sorted(n["id"] for n in r["nodes"]),
              "edges": sorted((e["source"], e["target"], e["kind"]) for e in r["edges"]),
+             "attrs": sorted(({"id": n["id"], "degree": n.get("degree"), "label": n.get("label"), "hub": n.get("hub")}
+                              for n in r["nodes"]), key=lambda a: a["id"]),
              "legend": r["legend"], "tags": r["tags"]} for r in out]
+
+
+def graph_never(label: str, name: str, g: dict) -> None:
+    """What the Graph view never shows, whatever the rules: a hub with degree 0, a label over 30 characters."""
+    idle = [a["id"] for a in g["attrs"] if a["hub"] and not a["degree"]]
+    if idle:
+        raise Fail(f"{label}, {name}: a hub with degree 0: {idle[:3]}")
+    long = [a["label"] for a in g["attrs"] if not isinstance(a["label"], str) or len(a["label"]) > GRAPH_LABEL]
+    if long:
+        raise Fail(f"{label}, {name}: a label not text or longer than {GRAPH_LABEL} characters: {long[:2]}")
 
 
 def _graph_compare(label: str, code: str, concepts: list[dict], states: list[tuple[str, dict]], tmp: Path) -> list[dict]:
     got = _graph_run(code, concepts, [s for _, s in states], tmp)
     for (name, state), g in zip(states, got):
+        graph_never(label, name, g)
         want = graph_expected(concepts, state)
-        for part in ("nodes", "edges", "legend", "tags"):
+        for part in ("nodes", "edges", "attrs", "legend", "tags"):
             if g[part] != want[part]:
                 extra = [x for x in g[part] if g[part].count(x) > want[part].count(x)][:3]
                 missing = [x for x in want[part] if want[part].count(x) > g[part].count(x)][:3]
@@ -1516,11 +1554,19 @@ GRAPH_SYNTHETIC = [
     _gc("/base/a.md", "Term", "Alpha", links=["/base/b.md", "/base/a.md", "/base/missing.md", "/fragments/f.md",
                                               "/base/b.md"], tags=["x", "y"]),
     _gc("/base/b.md", "Term", "Beta", links=["/base/a.md"], tags=["y"]),
-    _gc("/base/c.md", "Decision", "Gamma", sup=["/base/d.md", "/base/d.md", "/base/c.md", "/base/nowhere.md"]),
+    _gc("/base/c.md", "Decision", "Platform package exporters", links=["/base/s.md", "/base/f.md"],
+        sup=["/base/d.md", "/base/d.md", "/base/c.md", "/base/nowhere.md", "/base/s.md"]),
     _gc("/base/d.md", "Decision", "Delta", sup_by=["/base/c.md"], status="deprecated"),
     _gc("/base/e.md", "Decision", "Epsilon", sup_by=["/base/f.md"], status="deprecated"),
-    _gc("/base/f.md", "Decision", "Phi"),
-    _gc("/base/g.md", "Term", "<b>Markup</b>", tags=["<i>t</i>"]),
+    _gc("/base/f.md", "Decision", "OKF standard: profile knowledge/3.0, the layers and the types",
+        links=["/base/c.md", "/base/s.md"]),
+    _gc("/base/g.md", "Term", "<b>Markup</b>", links=["/base/s.md"], tags=["<i>t</i>"]),
+    _gc("/base/s.md", "Decision", "SDR-0015: Knowledge projections are declared in the profile",
+        links=["/base/c.md", "/base/f.md", "/base/g.md"], sup=["/base/c.md", "/base/f.md"], sup_by=["/base/c.md"]),
+    _gc("/base/terms/a.md", "Term", ""),
+    _gc("/base/u.md", "Term", "\U0001F642" * 30),
+    _gc("/base/terms/a-file-name-of-more-than-thirty-characters.md", "Term", ""),
+    _gc("/base/v.md", "Term", "ABCDEFGHIJKLMNOPQRSTUVWXYZABCD-1: an identifier of 32 characters"),
     _gc("/base/h.md", "Term", "Eta", links=["/base/i.md"], sup=["/base/i.md"]),
     _gc("/base/i.md", "Term", "Iota", sup_by=["/base/h.md"], status="deprecated"),
     _gc("/base/n.md", None, None, links=["/base/a.md"]),
@@ -1528,11 +1574,35 @@ GRAPH_SYNTHETIC = [
     _gc("/fragments/f.md", "Knowledge Fragment", "Meeting", links=["/base/a.md"], sup=["/base/g.md"]),
 ]
 _GBASE = ["/base/a.md", "/base/b.md", "/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md", "/base/g.md", "/base/h.md",
-          "/base/i.md", "/base/n.md", "/base/Z.md", "/project.md"]
+          "/base/i.md", "/base/n.md", "/base/s.md", "/base/terms/a.md",
+          "/base/terms/a-file-name-of-more-than-thirty-characters.md", "/base/u.md", "/base/v.md", "/base/Z.md", "/project.md"]
 _GEDGES = [("/base/a.md", "/base/b.md", "link"), ("/base/b.md", "/base/a.md", "link"),
            ("/base/c.md", "/base/d.md", "supersedes"), ("/base/f.md", "/base/e.md", "supersedes"),
            ("/base/h.md", "/base/i.md", "link"), ("/base/h.md", "/base/i.md", "supersedes"),
-           ("/base/n.md", "/base/a.md", "link"), ("/project.md", "/base/a.md", "link")]
+           ("/base/n.md", "/base/a.md", "link"), ("/project.md", "/base/a.md", "link"),
+           ("/base/c.md", "/base/s.md", "link"), ("/base/c.md", "/base/f.md", "link"), ("/base/c.md", "/base/s.md", "supersedes"),
+           ("/base/f.md", "/base/c.md", "link"), ("/base/f.md", "/base/s.md", "link"),
+           ("/base/s.md", "/base/c.md", "link"), ("/base/s.md", "/base/f.md", "link"), ("/base/s.md", "/base/g.md", "link"),
+           ("/base/s.md", "/base/c.md", "supersedes"), ("/base/s.md", "/base/f.md", "supersedes"),
+           ("/base/g.md", "/base/s.md", "link")]
+_GDECISIONS = ("/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md", "/base/s.md")
+# Sixteen nodes of degree 2, linked in pairs /base/A.md <-> /base/a.md and so on, listed from h back to A: the 14 hubs
+# are the first by id in code-unit order (capitals first), where localeCompare would take g and G instead of g and h
+GRAPH_TIES = [_gc(f"/base/{x}.md", "Term", x, links=[f"/base/{x.swapcase()}.md"]) for x in "hHgGfFeEdDcCbBaA"]
+GRAPH_TIE_HUBS = ["/base/A.md", "/base/B.md", "/base/C.md", "/base/D.md", "/base/E.md", "/base/F.md", "/base/G.md",
+                  "/base/H.md", "/base/a.md", "/base/b.md", "/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md"]
+# okf-1lj.19's table A in the defaults, written out: path: (degree, label, hub). Twelve nodes have degree 1 or more,
+# fewer than 14, so each of them is a hub and no node of degree 0 is.
+GRAPH_ATTRS = {
+    "/base/s.md": (9, "SDR-0015", True), "/base/c.md": (7, "Platform package exporters", True),
+    "/base/f.md": (6, "OKF standard: profile knowled…", True), "/base/terms/a.md": (0, "a", False),
+    "/base/g.md": (2, "<b>Markup</b>", True), "/base/Z.md": (0, "Z", False), "/base/n.md": (1, "n", True),
+    "/base/u.md": (0, "\U0001F642" * 30, False), "/base/a.md": (4, "Alpha", True), "/base/b.md": (2, "Beta", True),
+    "/base/terms/a-file-name-of-more-than-thirty-characters.md": (0, "a-file-name-of-more-than-thir…", False),
+    "/base/v.md": (0, "ABCDEFGHIJKLMNOPQRSTUVWXYZABC…", False),
+    "/base/d.md": (1, "Delta", True), "/base/e.md": (1, "Epsilon", True), "/base/h.md": (2, "Eta", True),
+    "/base/i.md": (2, "Iota", True), "/project.md": (1, "Project", True),
+}
 # (state name, state, nodes, edges): the table's rows by name
 GRAPH_CASES = [
     ("defaults: no fragment, deprecated ones included; two link edges for A<->B; one supersedes edge for C supersedes D "
@@ -1544,12 +1614,12 @@ GRAPH_CASES = [
      sorted(_GEDGES + [("/base/a.md", "/fragments/f.md", "link"), ("/fragments/f.md", "/base/a.md", "link"),
                        ("/fragments/f.md", "/base/g.md", "supersedes")])),
     ("type Decision hidden: none of it, no edge with an end of it", {"hidden": ["Decision"]},
-     [p for p in _GBASE if p not in ("/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md")],
-     [e for e in _GEDGES if "supersedes" not in e or e[0] == "/base/h.md"]),
+     [p for p in _GBASE if p not in _GDECISIONS],
+     [e for e in _GEDGES if e[0] not in _GDECISIONS and e[1] not in _GDECISIONS]),
     ("type Untyped hidden: a type that is no text, or none, is Untyped", {"hidden": ["Untyped"]},
      [p for p in _GBASE if p not in ("/base/n.md", "/base/Z.md")], [e for e in _GEDGES if e[0] != "/base/n.md"]),
     ("search ' TA ': title, case ignored, trimmed", {"search": " TA "},
-     ["/base/b.md", "/base/d.md", "/base/h.md", "/base/i.md"],
+     ["/base/b.md", "/base/d.md", "/base/f.md", "/base/h.md", "/base/i.md"],
      [("/base/h.md", "/base/i.md", "link"), ("/base/h.md", "/base/i.md", "supersedes")]),
     ("search '/BASE/N': a null title matches on its path, case ignored", {"search": "/BASE/N"}, ["/base/n.md"], []),
     ("search '42': a title that is no text never matches", {"search": "42"}, [], []),
@@ -1577,11 +1647,21 @@ def graph_check(tmp: Path) -> None:
         expect((want["nodes"], want["edges"]) == (sorted(nodes), sorted(edges)),
                f"synthetic, {name}: the rules give {want['nodes']} {want['edges']}")
     got = _graph_compare("synthetic", code, GRAPH_SYNTHETIC, states, tmp / "graph")
-    expect(got[0]["legend"] == [{"type": "Decision", "count": 4, "hidden": False}, {"type": "Project", "count": 1, "hidden": False},
-                                {"type": "Term", "count": 5, "hidden": False}, {"type": "Untyped", "count": 2, "hidden": False}]
+    expect(got[0]["legend"] == [{"type": "Decision", "count": 5, "hidden": False}, {"type": "Project", "count": 1, "hidden": False},
+                                {"type": "Term", "count": 9, "hidden": False}, {"type": "Untyped", "count": 2, "hidden": False}]
            and got[0]["tags"] == ["<i>t</i>", "x", "y"] and got[2]["legend"][0]["hidden"] is True,
            f"synthetic: the legend or tags are {got[0]['legend']} {got[0]['tags']}")
     print(f"synthetic list: the graph function under node gives the table's nodes and edges in {len(states)} states")
+    table_a = [{"id": p, "degree": d, "label": lab, "hub": hub} for p, (d, lab, hub) in sorted(GRAPH_ATTRS.items())]
+    expect(graph_expected(GRAPH_SYNTHETIC, {})["attrs"] == table_a, "synthetic, defaults: the rules do not give table A's "
+           f"degree, label and hub: {graph_expected(GRAPH_SYNTHETIC, {})['attrs']}")
+    expect(got[0]["attrs"] == table_a, f"synthetic, defaults: the graph function gives {got[0]['attrs']}, not table A")
+    print(f"synthetic list: the graph function gives table A's degree, label and hub for each of the {len(table_a)} nodes "
+          f"in the defaults ({sum(a['hub'] for a in table_a)} hubs, every node of degree 1 or more), and the rules' in every state")
+    ties = _graph_compare("ties", code, GRAPH_TIES, [("defaults", {})], tmp / "graph")[0]["attrs"]
+    expect(sorted(a["id"] for a in ties if a["hub"]) == GRAPH_TIE_HUBS and {a["degree"] for a in ties} == {2},
+           f"ties: the graph function's hubs are {[a['id'] for a in ties if a['hub']]}, not {GRAPH_TIE_HUBS}")
+    print(f"ties: 16 nodes of degree 2, the 14 hubs by id in code-unit order: {', '.join(p[6:-3] for p in GRAPH_TIE_HUBS)}")
     untagged = [dict(c, tags=[]) for c in GRAPH_SYNTHETIC]
     bare = _graph_compare("synthetic, no tag", code, untagged, states, tmp / "graph")
     expect(all(g["tags"] == [] for g in bare), f"synthetic, no tag: the tags are {[g['tags'] for g in bare]}, not []")
@@ -1590,10 +1670,11 @@ def graph_check(tmp: Path) -> None:
         expect(code.count(old) == 1, f"the graph function does not hold the text to plant {what} in: {old!r}")
         try:
             _graph_compare("synthetic", code.replace(old, new), GRAPH_SYNTHETIC, states, tmp / "graph")
+            _graph_compare("ties", code.replace(old, new), GRAPH_TIES, [("defaults", {})], tmp / "graph")
         except Fail as e:
-            print(f"planted {what}: red ({str(e).split(':')[0]})")
+            print(f"planted {what}: red (…{str(e)[-150:]})")
         else:
-            raise Fail(f"the synthetic check passes with {what} planted in the graph function")
+            raise Fail(f"the synthetic and ties checks pass with {what} planted in the graph function")
 
 
 def graph_bundle(bundle: Path, concepts: list[dict], tmp: Path) -> None:
@@ -1624,6 +1705,20 @@ def graph_bundle(bundle: Path, concepts: list[dict], tmp: Path) -> None:
 
 
 VIEWER_DOCTYPE, VIEWER_CHARSET = "<!DOCTYPE html>", '<meta charset="utf-8">'
+VIEWER_VIEWS = ("round", "all", "fragments", "deprecated", "open", "graph")
+VIEWER_ID_RE = re.compile(r"""\bid=\\?["'`]([^"'`\\]*)|\.attr\(\s*["'`]id["'`]\s*,\s*["'`]([^"'`]*)|\.id\s*=\s*["'`]([^"'`]*)""")
+
+
+def viewer_ids(template: Path) -> list[str]:
+    """No element of the page has an id equal to a view's hash name, so opening index.html#graph (or any view) is no
+    anchor and the page does not scroll by itself; the router still names the six views. Returns the template's ids."""
+    page = template.read_text(encoding="utf-8")
+    ids = sorted({next(x for x in m if x) for m in VIEWER_ID_RE.findall(page) if any(m)})
+    clash = [i for i in ids if i in VIEWER_VIEWS]
+    expect(not clash, f"{template}: an element's id equals a view's hash name: {clash}")
+    expect("[" + ", ".join(f'"{v}"' for v in VIEWER_VIEWS) + "].includes(h)" in page,
+           f"{template}: route() does not name the six views {VIEWER_VIEWS}")
+    return ids
 
 
 def viewer_head(template: Path) -> None:
@@ -1645,9 +1740,13 @@ def viewer(tmp: Path) -> None:
     each concept carries tags, a list of text; the page's Graph view takes its nodes, edges, legend and tags from one
     function of the template, run with node (the step fails when node is not on PATH) on a synthetic list covering each
     rule, on that list with no tag (its tags []) and on both bundles' concepts.json, against the rules computed here,
-    and each of two planted bugs turns it red; neither okf-review's SKILL.md nor okf_viewer.py holds '~~'; the template's
-    first line is <!DOCTYPE html> and <meta charset="utf-8"> lies within its first 1,024 bytes, a copy without either
-    failing the check"""
+    and each of two planted bugs turns it red; each node's degree, label and hub (okf-1lj.19), computed here by the same
+    rules, equal the function's as whole values in every state, the synthetic list giving table A's values written out,
+    never a hub of degree 0 nor a label over 30 characters, hub ties broken by id in code-unit order on a list of
+    sixteen nodes of degree 2, a planted bug of each turning it red; neither okf-review's
+    SKILL.md nor okf_viewer.py holds '~~'; the template's first line is <!DOCTYPE html> and <meta charset="utf-8"> lies
+    within its first 1,024 bytes, a copy without either failing the check; no element's id equals a view's hash name, a
+    copy with id="graph" failing the check"""
     import zipfile
 
     expect(shutil.which("node"), "node is not on PATH: the viewer step runs the Knowledge Viewer's graph function "
@@ -1673,6 +1772,17 @@ def viewer(tmp: Path) -> None:
         else:
             raise Fail(f"viewer_head passes on a copy of the template without {line}")
     print(f"the template opens with {VIEWER_DOCTYPE} and {VIEWER_CHARSET}; the check fails on a copy without either")
+    ids = viewer_ids(template)
+    expect('id="g-pane"' in page, 'the template does not hold id="g-pane", the Graph view\'s pane')
+    planted_id = tmp / "viewer-head" / "id-graph.html"
+    planted_id.write_text(page.replace('id="g-pane"', 'id="graph"', 1), encoding="utf-8")
+    try:
+        viewer_ids(planted_id)
+    except Fail:
+        pass
+    else:
+        raise Fail('viewer_ids passes on a copy of the template where the Graph view\'s pane has id="graph"')
+    print(f"no id of the template's {len(ids)} equals a view's hash name; the check fails on a copy with id=\"graph\"")
     for bundle, name, conflict_logs in ((Path("knowledge"), "OKF Builder", ["/conflict-log.md"]),
                                         (EX, "Demo Payments", [])):
         out = tmp / "viewer" / bundle.as_posix().replace("/", "-")
