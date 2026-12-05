@@ -67,6 +67,7 @@ NEEDS = {
     "okf-migrate":  {"scripts": ["okf_migrate.py", "okf_common.py", "okf_lint.py", "okf_profile.py", "okf_index.py"], "templates": False},
     "okf-ask":      {"scripts": ["okf_lint.py", "okf_profile.py", "okf_common.py"], "templates": False},
     "okf-projection": {"scripts": ["okf_projection.py", "okf_lint.py", "okf_profile.py", "okf_common.py"], "templates": False},
+    "okf-live":     {"scripts": [], "templates": False},
 }
 # A script only one skill ships: another skill that names it points to that skill's copy, so the script adds no
 # companion file to it (okf-distill already carries the 20 the limit allows)

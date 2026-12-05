@@ -17,6 +17,7 @@ A Claude Code / Cowork plugin that manages a project's knowledge as an **OKF bun
 | `okf-ask` | Answers questions about the project by navigating the bundle and citing sources and trust level. |
 | `okf-migrate` | Detects the OKF version and migrates 0.1 ↔ 0.2 (with `--out` to export downgraded copies). |
 | `okf-projection` | Creates, checks, refreshes and renders the projections in `projections/`; applies a refresh only after the person approves and runs a render only when asked. |
+| `okf-live` | Follows an event in progress one batch at a time, the person confirming or correcting each item; writes nothing until the event ends, then, with consent asked again, one fragment through `okf-fragment`, and stops before distilling. |
 
 ## Scripts (Python ≥ 3.9 and PyYAML; run with `uv run`)
 

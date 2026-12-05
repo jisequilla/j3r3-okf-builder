@@ -28,7 +28,7 @@ Every file belongs to one of four homes ([DEC-0003](knowledge/base/decisions/DEC
 
 | Home | Path | What it is |
 |---|---|---|
-| Product | `plugin/okf-builder/` | Plugin / single source: the skills `okf-standard`, `okf-init`, `okf-capture`, `okf-fragment`, `okf-distill`, `okf-review`, `okf-lint`, `okf-index`, `okf-ask`, `okf-migrate`, `okf-projection` + Python scripts run with uv (PEP 723), the templates, the standard, and the `knowledge-architect` agent. |
+| Product | `plugin/okf-builder/` | Plugin / single source: the skills `okf-standard`, `okf-init`, `okf-capture`, `okf-fragment`, `okf-distill`, `okf-review`, `okf-lint`, `okf-index`, `okf-ask`, `okf-migrate`, `okf-projection`, `okf-live` + Python scripts run with uv (PEP 723), the templates, the standard, and the `knowledge-architect` agent. |
 | Product | `standard/OKF-STANDARD.md` | The standard: the `knowledge/3.0` profile (structure, frontmatter, types, lifecycle, conformance). Generated copy of `okf-standard/references/OKF-STANDARD.md`. |
 | Product | `standard/OKF-WRITING-GUIDE.md` | How a concept is written: what each section holds, the eight style rules and the notes of each template. Generated copy of `okf-standard/references/OKF-WRITING-GUIDE.md`. |
 | Product | `standard/OKF-COMPATIBILITY.md` | OKF v0.1 ↔ v0.2 differences, field matrix, mapping rules and versioning policy. Generated copy of `okf-standard/references/OKF-COMPATIBILITY.md`. |
@@ -72,6 +72,7 @@ okf-index       → regenerates index.md from the frontmatter
 okf-ask         → "why did we decide X?" by navigating the bundle and citing trust level
 okf-migrate     → detects the version and migrates 0.1 ↔ 0.2 (always --dry-run first)
 okf-projection  → creates, checks, refreshes and renders the projections in projections/; applies only what you approve
+okf-live        → "follow this meeting live": confirms what it understood batch by batch, writes one fragment when the event ends
 ```
 
 ### Fragments and distillation
@@ -98,7 +99,7 @@ uv run plugin/okf-builder/skills/okf-standard/scripts/okf_obsidian.py knowledge 
 
 The skills follow the [Agent Skills](https://agentskills.io) standard, which Copilot discovers in `.github/skills/` (VS Code agent mode, Copilot CLI, coding agent). `just copilot` builds `dist/copilot/` with:
 
-- `.github/skills/okf-*/` — the 11 skills with scripts and templates, paths rewritten (no `${CLAUDE_PLUGIN_ROOT}`).
+- `.github/skills/okf-*/` — the 12 skills with scripts and templates, paths rewritten (no `${CLAUDE_PLUGIN_ROOT}`).
 - `.github/agents/okf.agent.md` — the `@okf` custom agent.
 - `AGENTS.okf.md` — a fragment for `AGENTS.md`.
 
@@ -108,8 +109,8 @@ Copy `dist/copilot/.` into the root of the target repo. Claude Code also reads `
 
 M365 Copilot (Cowork, Copilot Studio, Agent Builder) accepts Agent Skills in the same `SKILL.md` format. `just m365` builds:
 
-- `dist/m365/okf-builder-m365.zip` — an **M365 Copilot Cowork** plugin (manifest v1.28 + 11 self-contained skills). Uploaded by an admin (Manage apps → Upload custom app) or personally with `atk install --file-path … --scope Personal`. Cowork currently requires the Frontier program.
-- `dist/m365/okf-knowledge-architect-m365.zip` — the **knowledge-architect declarative agent**, generated from the plugin agent, with its own copy of the 8 skills chosen in `build/m365-agent.json`; the Claude agent preloads all 11. A separate package, installed the same way; not yet tested in a tenant.
+- `dist/m365/okf-builder-m365.zip` — an **M365 Copilot Cowork** plugin (manifest v1.28 + 12 self-contained skills). Uploaded by an admin (Manage apps → Upload custom app) or personally with `atk install --file-path … --scope Personal`. Cowork currently requires the Frontier program.
+- `dist/m365/okf-knowledge-architect-m365.zip` — the **knowledge-architect declarative agent**, generated from the plugin agent, with its own copy of the 8 skills chosen in `build/m365-agent.json`; the Claude agent preloads all 12. A separate package, installed the same way; not yet tested in a tenant.
 - `dist/m365/skills/okf-*.zip` — one zip per skill for **Copilot Studio / Agent Builder** → Build → Skills → Upload a skill (GA).
 
 M365 Copilot reads the knowledge (`knowledge/`) from its one source ([SDR-0008](knowledge/base/decisions/standard/SDR-0008-knowledge-repository-storage.md)): a Git repository through the GitHub Cloud Knowledge connector, which indexes `.md`, or a SharePoint library for teams without Git. Microsoft does not document `.md` as a SharePoint knowledge file type, so check it in your tenant.
