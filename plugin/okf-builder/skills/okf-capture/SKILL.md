@@ -1,6 +1,6 @@
 ---
 name: okf-capture
-description: Captures a unit of knowledge in knowledge/ using the matching OKF template (decision, ADR, runbook, system, API, table, metric, term, policy, architecture view, reference, open question), or a local type of the bundle's Domain Profile, and writes base/profile.md when the person asks for a change to it. Use when the user says "document this decision", "create an ADR", "add a runbook", "register this system", "record this open question", "we don't know X yet", "capture this in knowledge", "add a local type", "change the Domain Profile", "okf capture", or when finishing a task has produced knowledge that should persist.
+description: Captures a unit of knowledge in knowledge/ using the matching OKF template (decision, ADR, runbook, system, API, table, metric, term, policy, architecture view, reference, open question), or a local type of the bundle's Domain Profile, and writes base/profile.md when the person asks for a change to it. Use when the user says “document this decision”, “create an ADR”, “add a runbook”, “register this system”, “record this open question”, “we don't know X yet”, “capture this in knowledge”, “add a local type”, “change the Domain Profile”, “okf capture”, or when finishing a task has produced knowledge that should persist.
 ---
 
 # okf-capture

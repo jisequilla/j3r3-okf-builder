@@ -12,9 +12,11 @@ For each <dir>/SKILL.md:
 - the frontmatter parses as YAML and holds `name` and `description`;
 - `name` equals the directory name, is lowercase letters, digits and hyphens, at most 64 characters;
 - `description` is at most 1024 characters, and name and description together at most 1536;
-- `description` is written in the third person: no "I", "me", "my", "you", "your", "we", "our" outside quoted
-  trigger phrases ("what do we know about…" is the user's words, not the skill's);
-- `description` holds no angle bracket (`<`, `>`), which a harness may read as an XML tag; the body may hold them.
+- `description` is written in the third person: no "I", "me", "my", "you", "your", "we", "our" outside trigger
+  phrases quoted with curly quotes (“what do we know about…” is the user's words, not the skill's);
+- `description` holds no angle bracket (`<`, `>`), which a harness may read as an XML tag; the body may hold them;
+- `description` holds no straight double quote (`"`), which a harness may pass to the model as `&quot;`: trigger
+  phrases are quoted with “ ”. The parsed value is checked, so the delimiters of a double-quoted YAML scalar are not.
 
 Prints one line per problem and exits 1 if there is any; else prints the count of skills checked and exits 0.
 """
@@ -27,7 +29,7 @@ from pathlib import Path
 import yaml
 
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-QUOTED_RE = re.compile(r'"[^"]*"|“[^”]*”')
+QUOTED_RE = re.compile(r"“[^”]*”")
 PERSON_RE = re.compile(r"\b(I|me|my|you|your|yours|we|our|ours)\b", re.IGNORECASE)
 LIMITS = {"name": 64, "description": 1024, "combined": 1536}
 
@@ -65,6 +67,8 @@ def problems(skill_md: Path) -> list[str]:
         out.append(f"{where}: description is not in the third person ({', '.join(person)})")
     if "<" in desc or ">" in desc:
         out.append(f"{where}: description holds an angle bracket (<, >)")
+    if '"' in desc:
+        out.append(f'{where}: description holds a straight double quote ("); quote trigger phrases with “ ”')
     return out
 
 
@@ -80,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         print(p)
     if found:
         return 1
-    print(f"{len(skills)} skills: frontmatter valid, descriptions within limits, in the third person and without angle brackets")
+    print(f"{len(skills)} skills: frontmatter valid, descriptions within limits, in the third person and without angle brackets or straight double quotes")
     return 0
 
 

@@ -1,6 +1,6 @@
 ---
 name: okf-distill
-description: Distills one pending knowledge fragment into the OKF bundle. Reads the concepts it touches, proposes a change set of additions, confirmations, updates, refutations and conflicts, with unanswered questions as open questions, action items listed for the tracker and knowledge that fits no type as a Domain Profile change, and applies it only after the person approves, opening conflicts in the Conflict Log. Use when the user says "distill this fragment", "what does this meeting change", "process the pending fragments", "okf distill", or after okf-fragment has captured an event. Also closes an operational instance into its parent through okf_close.py ("close this request", "close the instance", "okf close").
+description: Distills one pending knowledge fragment into the OKF bundle. Reads the concepts it touches, proposes a change set of additions, confirmations, updates, refutations and conflicts, with unanswered questions as open questions, action items listed for the tracker and knowledge that fits no type as a Domain Profile change, and applies it only after the person approves, opening conflicts in the Conflict Log. Use when the user says “distill this fragment”, “what does this meeting change”, “process the pending fragments”, “okf distill”, or after okf-fragment has captured an event. Also closes an operational instance into its parent through okf_close.py (“close this request”, “close the instance”, “okf close”).
 ---
 
 # okf-distill

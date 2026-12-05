@@ -112,8 +112,8 @@ M365_NO_CLOSING = ("## Closing mode\n\nClosing an operational instance is not av
                    "Copilot pack.\n")
 CLOSING_ROUTING = ("To close an operational instance into its parent, follow **Closing mode**, at the end of this skill, "
                    "instead of these steps.\n\n")
-CLOSING_DESCRIPTION = (' Also closes an operational instance into its parent through okf_close.py ("close this request", '
-                       '"close the instance", "okf close").')
+CLOSING_DESCRIPTION = (' Also closes an operational instance into its parent through okf_close.py (“close this request”, '
+                       '“close the instance”, “okf close”).')
 
 
 def strip_closing(text: str) -> str:

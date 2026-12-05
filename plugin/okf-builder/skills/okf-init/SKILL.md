@@ -1,6 +1,6 @@
 ---
 name: okf-init
-description: Creates the standard knowledge/ structure (OKF v0.2 bundle, knowledge/3.0 profile with the layers fragments/, base/ and projections/) in the current repository. Use when the user says "initialize OKF", "create the knowledge folder", "okf init", "scaffold knowledge", "prepare this repo for OKF", and to set up an existing bundle for reading in Obsidian when the user says "open the knowledge in Obsidian", "set up Obsidian for knowledge/", "okf obsidian". Also opens an operational instance (a request, incident or release) in its kind's directory of a bundle whose Domain Profile declares kinds, when the user says "open a request for…", "new incident", "start release 2.3".
+description: Creates the standard knowledge/ structure (OKF v0.2 bundle, knowledge/3.0 profile with the layers fragments/, base/ and projections/) in the current repository. Use when the user says “initialize OKF”, “create the knowledge folder”, “okf init”, “scaffold knowledge”, “prepare this repo for OKF”, and to set up an existing bundle for reading in Obsidian when the user says “open the knowledge in Obsidian”, “set up Obsidian for knowledge/”, “okf obsidian”. Also opens an operational instance (a request, incident or release) in its kind's directory of a bundle whose Domain Profile declares kinds, when the user says “open a request for…”, “new incident”, “start release 2.3”.
 ---
 
 # okf-init

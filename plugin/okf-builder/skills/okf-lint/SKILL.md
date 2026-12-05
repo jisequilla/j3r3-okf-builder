@@ -1,6 +1,6 @@
 ---
 name: okf-lint
-description: Validates that knowledge/ complies with the OKF v0.2 spec, its OKF profile (knowledge/3.0, or the older knowledge/2.0 it reports as outdated) and its Domain Profile (the built-in one, the profiles it extends and base/profile.md), and lists what that Domain Profile puts in force at a path (frontmatter, type, index/log, layers, actors, ISO 8601, links, staleness, out-of-date indexes, local types, families, rules, aliases). Use when the user says "validate the knowledge", "okf lint", "check the bundle", "is knowledge/ well formed?", "what does the Domain Profile require here?", or before a commit/PR that touches knowledge/.
+description: Validates that knowledge/ complies with the OKF v0.2 spec, its OKF profile (knowledge/3.0, or the older knowledge/2.0 it reports as outdated) and its Domain Profile (the built-in one, the profiles it extends and base/profile.md), and lists what that Domain Profile puts in force at a path (frontmatter, type, index/log, layers, actors, ISO 8601, links, staleness, out-of-date indexes, local types, families, rules, aliases). Use when the user says “validate the knowledge”, “okf lint”, “check the bundle”, “is knowledge/ well formed?”, “what does the Domain Profile require here?”, or before a commit/PR that touches knowledge/.
 ---
 
 # okf-lint
