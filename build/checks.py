@@ -1205,17 +1205,210 @@ def viewer_files(root: Path) -> list[str]:
     return sorted(found)
 
 
+# The Graph view's data logic: one function in a script block of its own in the template, run here with node
+GRAPH_MODEL_RE = re.compile(r'<script id="okf-graph-model">\n(.*?)</script>', re.S)
+GRAPH_HARNESS = """
+const input = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+process.stdout.write(JSON.stringify(input.states.map((s) => okfGraphModel(input.concepts, s))));
+"""
+# Bugs planted in the function, each of which the synthetic list must catch: (what, text in the function, replacement)
+GRAPH_PLANTS = (
+    ("an edge with an end not shown", "    if (!shown.has(source) || !shown.has(target)) return;\n", ""),
+    ("an edge for each superseded_by entry without checking the reverse",
+     '    for (const t of c.superseded_by || []) add(t, c.path, "supersedes");\n',
+     '    for (const t of c.superseded_by || []) if (t !== c.path && shown.has(t) && shown.has(c.path)) '
+     'edges.push({ source: t, target: c.path, kind: "supersedes" });\n'),
+)
+
+
+def _utf16(s: str) -> bytes:
+    """The order of JavaScript's default sort: UTF-16 code units."""
+    return s.encode("utf-16-be")
+
+
+def graph_expected(concepts: list[dict], state: dict) -> dict:
+    """The Graph view's nodes, edges, legend and tags by the rules of okf-1lj.5, from concepts.json alone. The filters
+    apply together; a type that is no text, or empty, is "Untyped"; a title that is no text is "" for the search."""
+    q = str(state.get("search") or "").strip().lower()
+    hidden, tag = set(state.get("hidden") or []), state.get("tag")
+
+    def type_of(c: dict) -> str:
+        return c["type"] if isinstance(c.get("type"), str) and c["type"] != "" else "Untyped"
+
+    admitted = [c for c in concepts if state.get("fragments") or c["layer"] != "fragments"]
+    counts: dict[str, int] = {}
+    for c in admitted:
+        counts[type_of(c)] = counts.get(type_of(c), 0) + 1
+    shown = [c["path"] for c in admitted if type_of(c) not in hidden
+             and (not q or q in (c["title"] if isinstance(c.get("title"), str) else "").lower() or q in c["path"].lower())
+             and (tag is None or tag in c.get("tags", []))]
+    edges = set()
+    for c in admitted:
+        edges |= {(c["path"], t, "link") for t in c["links"]}
+        edges |= {(c["path"], t, "supersedes") for t in c["supersedes"]}
+        edges |= {(t, c["path"], "supersedes") for t in c["superseded_by"]}
+    return {"nodes": sorted(shown), "edges": sorted(e for e in edges if e[0] != e[1] and {e[0], e[1]} <= set(shown)),
+            "legend": [{"type": t, "count": counts[t], "hidden": t in hidden} for t in sorted(counts, key=_utf16)],
+            "tags": sorted({t for c in admitted for t in c.get("tags", [])}, key=_utf16)}
+
+
+def _graph_run(code: str, concepts: list[dict], states: list[dict], tmp: Path) -> list[dict]:
+    """okfGraphModel run with node on each state, its nodes and edges as sorted lists (a duplicate kept)."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "model.js").write_text(code + GRAPH_HARNESS, encoding="utf-8")
+    (tmp / "input.json").write_text(json.dumps({"concepts": concepts, "states": states}), encoding="utf-8")
+    out = json.loads(run("node", tmp / "model.js", tmp / "input.json"))
+    return [{"nodes": sorted(n["id"] for n in r["nodes"]),
+             "edges": sorted((e["source"], e["target"], e["kind"]) for e in r["edges"]),
+             "legend": r["legend"], "tags": r["tags"]} for r in out]
+
+
+def _graph_compare(label: str, code: str, concepts: list[dict], states: list[tuple[str, dict]], tmp: Path) -> list[dict]:
+    got = _graph_run(code, concepts, [s for _, s in states], tmp)
+    for (name, state), g in zip(states, got):
+        want = graph_expected(concepts, state)
+        for part in ("nodes", "edges", "legend", "tags"):
+            if g[part] != want[part]:
+                extra = [x for x in g[part] if g[part].count(x) > want[part].count(x)][:3]
+                missing = [x for x in want[part] if want[part].count(x) > g[part].count(x)][:3]
+                raise Fail(f"{label}, {name}: the graph function's {part} differ from the rules "
+                           f"({len(g[part])} against {len(want[part])}; extra {extra}, missing {missing})")
+    return got
+
+
+def _gc(path: str, type_, title, links=(), sup=(), sup_by=(), tags=(), status="draft") -> dict:
+    layer = "root" if path.count("/") == 1 else path.split("/")[1]
+    return {"path": path, "type": type_, "title": title, "status": status, "layer": layer, "links": list(links),
+            "supersedes": list(sup), "superseded_by": list(sup_by), "tags": list(tags)}
+
+
+# One concept list covering every row of okf-1lj.5's table, with the nodes and edges each state gives, written out
+GRAPH_SYNTHETIC = [
+    _gc("/project.md", "Project", "Project", links=["/base/a.md"], tags=["x"]),
+    _gc("/base/a.md", "Term", "Alpha", links=["/base/b.md", "/base/a.md", "/base/missing.md", "/fragments/f.md",
+                                              "/base/b.md"], tags=["x", "y"]),
+    _gc("/base/b.md", "Term", "Beta", links=["/base/a.md"], tags=["y"]),
+    _gc("/base/c.md", "Decision", "Gamma", sup=["/base/d.md", "/base/d.md", "/base/c.md", "/base/nowhere.md"]),
+    _gc("/base/d.md", "Decision", "Delta", sup_by=["/base/c.md"], status="deprecated"),
+    _gc("/base/e.md", "Decision", "Epsilon", sup_by=["/base/f.md"], status="deprecated"),
+    _gc("/base/f.md", "Decision", "Phi"),
+    _gc("/base/g.md", "Term", "<b>Markup</b>", tags=["<i>t</i>"]),
+    _gc("/base/h.md", "Term", "Eta", links=["/base/i.md"], sup=["/base/i.md"]),
+    _gc("/base/i.md", "Term", "Iota", sup_by=["/base/h.md"], status="deprecated"),
+    _gc("/base/n.md", None, None, links=["/base/a.md"]),
+    _gc("/base/Z.md", 7, 42),
+    _gc("/fragments/f.md", "Knowledge Fragment", "Meeting", links=["/base/a.md"], sup=["/base/g.md"]),
+]
+_GBASE = ["/base/a.md", "/base/b.md", "/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md", "/base/g.md", "/base/h.md",
+          "/base/i.md", "/base/n.md", "/base/Z.md", "/project.md"]
+_GEDGES = [("/base/a.md", "/base/b.md", "link"), ("/base/b.md", "/base/a.md", "link"),
+           ("/base/c.md", "/base/d.md", "supersedes"), ("/base/f.md", "/base/e.md", "supersedes"),
+           ("/base/h.md", "/base/i.md", "link"), ("/base/h.md", "/base/i.md", "supersedes"),
+           ("/base/n.md", "/base/a.md", "link"), ("/project.md", "/base/a.md", "link")]
+# (state name, state, nodes, edges): the table's rows by name
+GRAPH_CASES = [
+    ("defaults: no fragment, deprecated ones included; two link edges for A<->B; one supersedes edge for C supersedes D "
+     "with D superseded_by C and the entry written twice; F to E from E's superseded_by alone; a link and a supersedes "
+     "edge for H to I; no edge for a self-link, a self-supersedes or a target that is no concept",
+     {}, _GBASE, _GEDGES),
+    ("fragments on: every concept, the fragment's links and supersedes edge too", {"fragments": True},
+     sorted(_GBASE + ["/fragments/f.md"]),
+     sorted(_GEDGES + [("/base/a.md", "/fragments/f.md", "link"), ("/fragments/f.md", "/base/a.md", "link"),
+                       ("/fragments/f.md", "/base/g.md", "supersedes")])),
+    ("type Decision hidden: none of it, no edge with an end of it", {"hidden": ["Decision"]},
+     [p for p in _GBASE if p not in ("/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md")],
+     [e for e in _GEDGES if "supersedes" not in e or e[0] == "/base/h.md"]),
+    ("type Untyped hidden: a type that is no text, or none, is Untyped", {"hidden": ["Untyped"]},
+     [p for p in _GBASE if p not in ("/base/n.md", "/base/Z.md")], [e for e in _GEDGES if e[0] != "/base/n.md"]),
+    ("search ' TA ': title, case ignored, trimmed", {"search": " TA "},
+     ["/base/b.md", "/base/d.md", "/base/h.md", "/base/i.md"],
+     [("/base/h.md", "/base/i.md", "link"), ("/base/h.md", "/base/i.md", "supersedes")]),
+    ("search '/BASE/N': a null title matches on its path, case ignored", {"search": "/BASE/N"}, ["/base/n.md"], []),
+    ("search '42': a title that is no text never matches", {"search": "42"}, [], []),
+    ("search '/base/z': a path matches with case ignored", {"search": "/base/z"}, ["/base/Z.md"], []),
+    ("tag y", {"tag": "y"}, ["/base/a.md", "/base/b.md"],
+     [("/base/a.md", "/base/b.md", "link"), ("/base/b.md", "/base/a.md", "link")]),
+    ("fragments on, Untyped hidden, search 'p' and tag x together", {"fragments": True, "hidden": ["Untyped"],
+                                                                     "search": "p", "tag": "x"},
+     ["/base/a.md", "/project.md"], [("/project.md", "/base/a.md", "link")]),
+]
+
+
+def graph_check(tmp: Path) -> None:
+    """okfGraphModel, run with node, against the rules on the synthetic list (whose expected nodes and edges are written
+    out) and on each bundle's concepts.json; then each planted bug turns the synthetic check red."""
+    code = GRAPH_MODEL_RE.findall((ROOT / REF / "viewer" / "index.html").read_text(encoding="utf-8"))
+    expect(len(code) == 1 and "function okfGraphModel(" in code[0],
+           "the template holds no one <script id=\"okf-graph-model\"> block defining okfGraphModel")
+    code = code[0]
+    touched = [w for w in ("document", "window", "d3", "S.", "$(") if w in code]
+    expect(not touched, f"the graph function reads the page or d3: it holds {touched}")
+    states = [(name, state) for name, state, _, _ in GRAPH_CASES]
+    for (name, state, nodes, edges) in GRAPH_CASES:
+        want = graph_expected(GRAPH_SYNTHETIC, state)
+        expect((want["nodes"], want["edges"]) == (sorted(nodes), sorted(edges)),
+               f"synthetic, {name}: the rules give {want['nodes']} {want['edges']}")
+    got = _graph_compare("synthetic", code, GRAPH_SYNTHETIC, states, tmp / "graph")
+    expect(got[0]["legend"] == [{"type": "Decision", "count": 4, "hidden": False}, {"type": "Project", "count": 1, "hidden": False},
+                                {"type": "Term", "count": 5, "hidden": False}, {"type": "Untyped", "count": 2, "hidden": False}]
+           and got[0]["tags"] == ["<i>t</i>", "x", "y"] and got[2]["legend"][0]["hidden"] is True,
+           f"synthetic: the legend or tags are {got[0]['legend']} {got[0]['tags']}")
+    print(f"synthetic list: the graph function under node gives the table's nodes and edges in {len(states)} states")
+    for what, old, new in GRAPH_PLANTS:
+        expect(code.count(old) == 1, f"the graph function does not hold the text to plant {what} in: {old!r}")
+        try:
+            _graph_compare("synthetic", code.replace(old, new), GRAPH_SYNTHETIC, states, tmp / "graph")
+        except Fail as e:
+            print(f"planted {what}: red ({str(e).split(':')[0]})")
+        else:
+            raise Fail(f"the synthetic check passes with {what} planted in the graph function")
+
+
+def graph_bundle(bundle: Path, concepts: list[dict], tmp: Path) -> None:
+    """okfGraphModel under node against the rules on one bundle's concepts.json: defaults, fragments on, its largest
+    type hidden, a search text and a tag, each taken from the data, and all of them together."""
+    code = GRAPH_MODEL_RE.findall((ROOT / REF / "viewer" / "index.html").read_text(encoding="utf-8"))[0]
+    base = graph_expected(concepts, {})
+    total = len(base["nodes"])
+    biggest = max(base["legend"], key=lambda x: x["count"])["type"]
+    segments = sorted({p.split("/")[2] for p in base["nodes"] if p.count("/") >= 3})
+    search = next((s.upper() for s in segments if 0 < len(graph_expected(concepts, {"search": s})["nodes"]) < total), None)
+    expect(search, f"{bundle}: no directory name filters the graph to fewer concepts")
+    tag = base["tags"][0] if base["tags"] else "no-such-tag"
+    states = [("defaults", {}), ("fragments on", {"fragments": True}), (f"{biggest} hidden", {"hidden": [biggest]}),
+              (f"search {search!r}", {"search": search}), (f"tag {tag!r}", {"tag": tag}),
+              ("all together", {"fragments": True, "hidden": [biggest], "search": search, "tag": tag})]
+    got = _graph_compare(str(bundle), code, concepts, states, tmp / "graph")
+    for (name, _), g in zip(states[2:4] + (states[4:5] if base["tags"] else []), got[2:5]):
+        expect(0 < len(g["nodes"]) < total, f"{bundle}, {name}: {len(g['nodes'])} of {total} concepts shown")
+    def n(k: int, one: str, many: str) -> str:
+        return f"{k} {one if k == 1 else many}"
+
+    counts = [f"{name}: {n(len(g['nodes']), 'concept', 'concepts')} · "
+              f"{n(sum(e[2] == 'link' for e in g['edges']), 'link', 'links')} · "
+              f"{n(sum(e[2] == 'supersedes' for e in g['edges']), 'supersedes edge', 'supersedes edges')}"
+              for (name, _), g in zip(states, got)]
+    print(f"{bundle}: the graph function under node matches the rules: " + "; ".join(counts))
+
+
 def viewer(tmp: Path) -> None:
     """okf_viewer.py builds the page of this repository's knowledge/ and of the example bundle, its template byte for byte,
     one concept per file lint reads, the Conflict Log among them, each bundle named by its project's title, supersedes and superseded_by lists of text
     as the frontmatter holds them, each entry a concept of the bundle, and owner text, a list of text or null; the Claude plugin ships the script and the template, the Microsoft 365 package and the Copilot pack leave both out,
     and the check finds either one planted back (ADR-0042 decision 6); okf-review runs a round with it inside one
     review page item, the one VIEWER_RE both exporters replace, and that item tells the agent to commit and build again
-    on (dirty), the check failing on a copy without that sentence; just viewer rewrites dist/viewer/ on a second run"""
+    on (dirty), the check failing on a copy without that sentence; just viewer rewrites dist/viewer/ on a second run;
+    each concept carries tags, a list of text; the page's Graph view takes its nodes, edges, legend and tags from one
+    function of the template, run with node (the step fails when node is not on PATH) on a synthetic list covering each
+    rule and on both bundles' concepts.json, against the rules computed here, and each of two planted bugs turns it red"""
     import zipfile
 
+    expect(shutil.which("node"), "node is not on PATH: the viewer step runs the Knowledge Viewer's graph function "
+           "(okfGraphModel in okf-standard/viewer/index.html) with node; install node and run it again")
     sys.path.insert(0, str(ROOT / S))
     from okf_common import scan_bundle
+
+    graph_check(tmp)
 
     head = run("git", "rev-parse", "HEAD").strip()
     template = ROOT / REF / "viewer" / "index.html"
@@ -1245,6 +1438,10 @@ def viewer(tmp: Path) -> None:
             dead = sorted({x for v in built_key.values() for x in v} - set(built))
             expect(not dead, f"{bundle}: {key} names no concept of the bundle: {dead}")
             print(f"{bundle}: {key} {sum(map(len, built_key.values()))} entries, each a concept of the bundle")
+        bad_tags = [c["path"] for c in data["concepts"]
+                    if not isinstance(c.get("tags"), list) or not all(isinstance(x, str) for x in c["tags"])]
+        expect(not bad_tags, f"{bundle}: concepts.json holds tags that are not a list of text: {bad_tags}")
+        graph_bundle(bundle, data["concepts"], tmp)
         owners = [c["owner"] for c in data["concepts"]]
         expect(all(o is None or isinstance(o, str) or (isinstance(o, list) and all(isinstance(x, str) for x in o))
                    for o in owners), f"{bundle}: concepts.json holds an owner that is neither text nor a list of text")
