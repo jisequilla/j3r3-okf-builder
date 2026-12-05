@@ -44,7 +44,8 @@ Rules:
    indexes → concepts (okf-ask skill). Cite paths and the confidence level.
 2. To create or change knowledge use okf-capture: template, `log.md`, index and lint.
    Never add `verified` with `human:` without the person's explicit confirmation.
-   Meetings, transcripts and chats go to okf-fragment first; okf-distill proposes the
+   Meetings, transcripts and chats go to okf-fragment first, and an event still in progress
+   to okf-live, which writes its fragment when the event ends; okf-distill proposes the
    change set and applies only what the person approves; okf-review resolves conflicts.
 3. Before finishing any change in `knowledge/`, regenerate the indexes (okf-index) and validate
    with okf-lint: `uv run {skills_dir}/okf-standard/scripts/okf_lint.py knowledge`; fix every ERROR.
@@ -69,6 +70,7 @@ Skills available in `{skills_dir}/` (Agent Skills standard, also valid for Claud
 | okf-init | Create `knowledge/`; set it up to read in Obsidian |
 | okf-capture | Add a decision, ADR, runbook, system, API, table, metric, term, policy |
 | okf-fragment | Keep a meeting, transcript or chat as a fragment in `fragments/` |
+| okf-live | Follow an event in progress batch by batch; one fragment when it ends, nothing distilled |
 | okf-distill | Distill a fragment into concepts; nothing is applied before the person approves |
 | okf-review | Double check: changes, open conflicts, concepts awaiting human review |
 | okf-lint | Check conformance (`uv run {skills_dir}/okf-standard/scripts/okf_lint.py knowledge`) |

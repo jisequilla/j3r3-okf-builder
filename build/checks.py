@@ -46,6 +46,10 @@ M365_NO_CLOSING = ("## Closing mode\n\nClosing an operational instance is not av
                    "okf_close.py, which this package does not ship. Close the instance from Claude Code or from the GitHub "
                    "Copilot pack.\n")
 INIT = ("--title", "T", "--description", "D", "--actor", "human:test")
+# check_skills.py's last line when every skill passes, whole (build/check_skills.py)
+SKILLS_CHECKED = ("{n} skills: frontmatter valid, descriptions within limits, in the third person and without angle "
+                  "brackets or straight double quotes")
+LIVE = "okf-live"
 
 
 class Fail(Exception):
@@ -371,8 +375,10 @@ def m365(tmp: Path) -> None:
     copy, okf-standard's inventory block naming the guide, and the skills and standalone zips that write or verify a
     concept naming it; the agent package naming the guide nowhere, its okf-capture and templates writing each section
     from its note, its okf-capture carrying the guide's eight style rules and its okf-review saying where they are,
-    the check failing on a rule the package does not follow, and the export stopping on the guide's name planted"""
-    run("python3", "build/export_m365.py")
+    the check failing on a rule the package does not follow, and the export stopping on the guide's name planted;
+    okf-live built with 0 companions"""
+    built = run("python3", "build/export_m365.py").splitlines()
+    expect(f"skill {LIVE}: 0 companions" in built, f"the M365 export does not print 'skill {LIVE}: 0 companions'")
     init, migrate, lint_skill = M365 / "okf-init" / "scripts", M365 / "okf-migrate" / "scripts", M365 / "okf-lint"
     root = tmp / "m365"
     uv(init / "okf_init.py", "--root", root, *INIT)
@@ -826,7 +832,8 @@ def copilot(tmp: Path) -> None:
     straight double quote planted in a description and passing a curly-quoted trigger phrase; okf-review's review page item
     replaced by the note, okf_viewer named nowhere in the pack, and the export stopping on okf_viewer planted;
     OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted copy, and the skills that write
-    or verify a concept naming it"""
+    or verify a concept naming it; check_skills.py's last line, on the source and on the pack, the whole count line
+    with n the source's skills, okf-live among them"""
     run("python3", "build/export_copilot.py", "--zip")
     pack = ROOT / "dist" / "copilot"
     sys.path.insert(0, str(ROOT / "build"))
@@ -855,8 +862,12 @@ def copilot(tmp: Path) -> None:
         print(f"{where.relative_to(ROOT)}: {carried} place(s) carry {GUIDE} beside OKF-STANDARD.md, byte for byte the source")
     guide_planted(tmp, pack / ".github" / "skills" / "okf-standard", "copilot")
     _guide_named_by(pack / ".github" / "skills", "", [])
+    expect(LIVE in src, f"{LIVE} is not among the skills of {PLUGIN / 'skills'}: {src}")
+    checked = SKILLS_CHECKED.format(n=len(src))
     for skills in (ROOT / PLUGIN / "skills", pack / ".github" / "skills"):
-        print(last_line(uv(Path("build/check_skills.py"), skills)))
+        line = last_line(uv(Path("build/check_skills.py"), skills))
+        expect(line == checked, f"check_skills.py on {skills.relative_to(ROOT)}: {line!r}, not {checked!r}")
+        print(line)
     _angle_bracket_planted(tmp)
     _straight_quote_planted(tmp)
 
@@ -905,6 +916,122 @@ def m365_agent(tmp: Path) -> None:
     expect([s["folder"] for s in agent["agent_skills"]] == ["./skills/" + k for k in config["agent_skills"]],
            "agent_skills differ from build/m365-agent.json")
     print("agent", len(agent["instructions"]), "chars,", len(agent["agent_skills"]), "M365 skills")
+
+
+# The sentences okf-live holds word for word, each once (ADR-0043 decisions 4, 8 and 5)
+LIVE_FIXED = (
+    "While the event is in progress, write nothing in knowledge/: keep each answer in the session.",
+    "Ask again before writing whether the repository is public and whether the participants agree to a verbatim "
+    "record in it; unless they agree, write nothing.",
+    "Stop here: do not distill until someone who was there has confirmed the record.",
+)
+# okf-live names no transcription tool and no cadence (ADR-0043 decision 2): whole words, case ignored
+LIVE_DENIED = re.compile(r"\b(granola|otter|fireflies|zoom|teams|google meet|whisper)\b|\bevery \d+ (seconds?|minutes?)\b",
+                         re.I)
+# The marks okf-distill step 5 shows on an item a live answer covers (ADR-0043 decision 6), backticks included
+LIVE_MARKS = ("`confirmed live HH:MM`", "`corrected live HH:MM`")
+# README.md's counts of the plugin's skills, each once, with n the skills in the source
+README_COUNTS = ("the {n} skills with scripts and templates", "{n} self-contained skills", "preloads all {n}")
+
+
+def _live_in_m365_agent(config: dict, agent_package: Path) -> list[str]:
+    """What puts okf-live among the M365 agent's skills: its config's agent_skills, or a copy in its package."""
+    found = []
+    if LIVE in config.get("agent_skills", []):
+        found.append(f"agent_skills names {LIVE}")
+    if (agent_package / "skills" / LIVE).exists():
+        found.append(f"{agent_package.name}/skills/{LIVE} exists")
+    return found
+
+
+def live_capture(tmp: Path) -> None:
+    """okf-live (ADR-0043): its three fixed sentences once each in the source, the Copilot pack, the Cowork package
+    and its standalone zip; no transcription tool or cadence named in the source, the check failing on each planted;
+    in the Claude agent's skills, not among the M365 agent's skills nor named in its instructions, each check failing
+    on its planted bug; okf-distill step 5's two live marks in the source, the pack, the Cowork package and the agent
+    package; README.md's three counts of the skills (reads the m365 and copilot steps' output)"""
+    import contextlib
+    import zipfile
+
+    sys.path.insert(0, str(ROOT / "build"))
+    import export_m365
+
+    n = len(sorted((ROOT / PLUGIN / "skills").glob("*/SKILL.md")))
+    source = PLUGIN / "skills" / LIVE / "SKILL.md"
+    copies = {"source": text(source),
+              "Copilot pack": text(Path("dist/copilot/.github/skills") / LIVE / "SKILL.md"),
+              "Cowork package": text(M365 / LIVE / "SKILL.md")}
+    with zipfile.ZipFile(ROOT / "dist" / "m365" / "skills" / f"{LIVE}.zip") as zf:
+        copies["standalone zip"] = zf.read("SKILL.md").decode("utf-8")
+    for where, body in copies.items():
+        counts = [body.count(s) for s in LIVE_FIXED]
+        expect(counts == [1, 1, 1], f"{LIVE} in the {where}: the fixed sentences occur {counts} times, not once each")
+    print(f"{LIVE}: its {len(LIVE_FIXED)} fixed sentences occur once each in the {', '.join(copies)}")
+
+    def denied(body: str) -> list[str]:
+        return sorted({m.group(0).lower() for m in LIVE_DENIED.finditer(body)})
+
+    found = denied(copies["source"])
+    expect(not found, f"{source} names a transcription tool or a cadence: {found}")
+    for plant in ("Granola", "every 3 minutes"):
+        expect(denied(copies["source"] + f"\nTranscribe with {plant}.\n"), f"the denylist misses {plant!r} planted")
+    print(f"{source} names no transcription tool and no cadence; the check fails on 'Granola' and 'every 3 minutes' "
+          "planted")
+
+    agent_md = ROOT / PLUGIN / "agents" / "knowledge-architect.md"
+    agent = export_m365.read_agent(agent_md)
+    expect(LIVE in agent["claude_skills"], f"{LIVE} is not in the Claude agent's skills: {agent['claude_skills']}")
+
+    config = json.loads(text(Path("build/m365-agent.json")))
+    apkg = ROOT / "dist" / "m365" / "agent-package"
+    found = _live_in_m365_agent(config, apkg)
+    expect(not found, f"{LIVE} is among the M365 agent's skills: {found}")
+    planted = dict(config, agent_skills=[LIVE if s == "okf-ask" else s for s in config["agent_skills"]])
+    planted_path = tmp / "m365-agent-live.json"
+    planted_path.write_text(json.dumps(planted), encoding="utf-8")
+    export_m365.read_agent(agent_md, planted_path)
+    expect(_live_in_m365_agent(json.loads(planted_path.read_text(encoding="utf-8")), apkg),
+           f"the check misses {LIVE} put in place of okf-ask in a copy of build/m365-agent.json")
+    package = tmp / "agent-package-live"
+    (package / "skills" / LIVE).mkdir(parents=True)
+    expect(_live_in_m365_agent(config, package), f"the check misses a planted agent-package/skills/{LIVE}")
+    print(f"{LIVE} is not among the M365 agent's skills; the check fails on it in place of okf-ask in a copy of the "
+          "config, which read_agent accepts, and on a planted package copy")
+
+    instructions = json.loads(text(Path("dist/m365/agent-package/declarativeAgent.json")))["instructions"]
+    expect(LIVE not in instructions, f"the M365 agent's instructions name {LIVE}")
+    row = f"| An event is in progress | `{LIVE}` | Confirm what you understood, batch by batch. |\n"
+    expect(len(row) < 150, f"the planted row has {len(row)} characters")
+    planted_md = tmp / "knowledge-architect-live.md"
+    planted_md.write_text(agent_md.read_text(encoding="utf-8").replace("| After any change |", row + "| After any change |", 1),
+                          encoding="utf-8")
+    expect(row in planted_md.read_text(encoding="utf-8"), "no Routines row to plant before")
+    saved = export_m365.AGENT_SRC
+    export_m365.AGENT_SRC = planted_md
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            export_m365.build_agent_package(tmp / "agent-live", ROOT / M365,
+                                            json.loads(text(Path("dist/m365/package/manifest.json"))))
+    finally:
+        export_m365.AGENT_SRC = saved
+    exported = json.loads((tmp / "agent-live" / "agent-package" / "declarativeAgent.json").read_text(encoding="utf-8"))
+    expect(LIVE in exported["instructions"],
+           f"the check misses a Routines row naming {LIVE} planted in the agent, which the export accepts")
+    print(f"{LIVE} is in the Claude agent's skills and not in the M365 agent's instructions; the check fails on a "
+          f"{len(row)}-character Routines row naming it, which the export accepts")
+
+    distills = {"source": PLUGIN / "skills" / "okf-distill" / "SKILL.md",
+                "Copilot pack": Path("dist/copilot/.github/skills/okf-distill/SKILL.md"),
+                "Cowork package": M365 / "okf-distill" / "SKILL.md",
+                "agent package": Path("dist/m365/agent-package/skills/okf-distill/SKILL.md")}
+    missing = [f"{where}: {mark}" for where, path in distills.items() for mark in LIVE_MARKS if mark not in text(path)]
+    expect(not missing, f"okf-distill does not hold the live marks: {missing}")
+    print(f"okf-distill holds {' and '.join(LIVE_MARKS)} in the {', '.join(distills)}")
+
+    readme = text(Path("README.md"))
+    counts = {p.format(n=n): readme.count(p.format(n=n)) for p in README_COUNTS}
+    expect(all(c == 1 for c in counts.values()), f"README.md's counts of the {n} skills: {counts}")
+    print(f"README.md counts {n} skills once in each of {', '.join(repr(p) for p in counts)}")
 
 
 def bundles(tmp: Path) -> None:
@@ -2257,7 +2384,8 @@ def closing(tmp: Path) -> None:
 
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
-         "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "bundles": bundles, "index": index,
+         "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture,
+         "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
          "closing": closing}
 
