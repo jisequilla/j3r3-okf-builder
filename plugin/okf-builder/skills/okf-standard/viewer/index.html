@@ -128,17 +128,17 @@ body.graphing .notice.warn { padding: 6px 12px }
 .g-key i { width: 9px; height: 9px; border-radius: 50%; display: block }
 .g-key[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; opacity: .6 }
 .g-svg { display: block; width: 100%; flex: 1 1 0; min-height: 240px; cursor: grab; touch-action: none }
-.g-svg .g-edge { stroke: var(--muted); stroke-opacity: .45; stroke-width: 1; fill: none }
-.g-svg .g-edge.sup { stroke: var(--ink); stroke-opacity: .75; stroke-dasharray: 5 3; stroke-width: 1.4 }
-.g-svg .g-arrow { fill: var(--muted); fill-opacity: .7 } .g-svg .g-arrow.sup { fill: var(--ink); fill-opacity: 1 }
+.g-svg .g-edge { stroke: var(--muted); stroke-opacity: .2; stroke-width: 1; fill: none }
+.g-svg .g-edge.sup { stroke-opacity: .25; stroke-dasharray: 5 3; stroke-width: 1.2 }
+.g-svg .g-edge.near { stroke: var(--accent); stroke-opacity: .9 }
+.g-svg.nolinks .g-edge:not(.near) { visibility: hidden }
+.g-svg .g-arrow { fill: var(--accent) }
 .g-svg .g-node circle { stroke: var(--panel); stroke-width: 1.5; cursor: pointer }
 .g-svg .g-node.dep circle { fill-opacity: .35; stroke-dasharray: 2 2; stroke: var(--muted) }
 .g-svg .g-node text { font: 500 11px var(--f-sans); fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; pointer-events: none; display: none }
-.g-svg .g-node.hub text.g-short { display: block }
-.g-svg.zoomed .g-node text.g-full, .g-svg .g-node.cur text.g-full, .g-svg .g-node:hover text.g-full { display: block }
-.g-svg.zoomed .g-node text.g-short, .g-svg .g-node.cur text.g-short, .g-svg .g-node:hover text.g-short { display: none }
+.g-svg.zoomed .g-node text, .g-svg .g-node.cur text, .g-svg .g-node:hover text { display: block }
 .g-svg .g-node.cur circle { stroke: var(--accent); stroke-width: 3 }
-.g-svg.focus .g-node:not(.near) { opacity: .2 } .g-svg.focus .g-edge:not(.near) { stroke-opacity: .08 }
+.g-svg.focus .g-node:not(.near) { opacity: .2 } .g-svg.focus .g-edge:not(.near) { stroke-opacity: .06 }
 @media (prefers-reduced-motion: no-preference) { .item, .btn { transition: background-color .12s, color .12s } }
 </style>
 
@@ -235,7 +235,7 @@ function okfGraphModel(concepts, state) {
 (() => {
   const S = { data: null, byPath: new Map(), bySlug: new Map(), answers: new Map(), view: "round", current: null,
               db: null, uid: null, owner: false, storeReady: false, saving: false, drafts: new Map(),
-              graph: { fragments: false, hidden: new Set(), tag: null, key: null, pos: new Map(), sim: null, focus: null, view: null } };
+              graph: { links: true, fragments: false, hidden: new Set(), tag: null, key: null, pos: new Map(), sim: null, focus: null, view: null } };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const slug = (path) => "c-" + path.replace(/^\//, "").replace(/\.md$/, "").replace(/\//g, "--").replace(/[^A-Za-z0-9-]/g, "-");
@@ -462,8 +462,8 @@ function okfGraphModel(concepts, state) {
   }
 
   // Fit: the nodes' bounding box, circles included, scaled into the drawing area with a margin of 36 px on its limiting side,
-  // never past cap. The fit after settling caps at 1.75, below the 1.8 from which every title shows, so a small graph keeps
-  // its hub labels at rest; the Fit button caps at 4.
+  // never past cap. The fit after settling caps at 1.75, below the 1.8 from which every title shows, so a small graph shows
+  // no label at rest; the Fit button caps at 4.
   function fitGraph(v, animate, cap) {
     if (!v.nodes.length) return;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -497,6 +497,7 @@ function okfGraphModel(concepts, state) {
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
     box.innerHTML = `<div class="g-controls">
         <label><input type="checkbox" id="g-frag" ${S.graph.fragments ? "checked" : ""}> Show fragments</label>
+        <label><input type="checkbox" id="g-links" ${S.graph.links ? "checked" : ""}> Show links</label>
         ${m.tags.length ? `<label>Tag <select id="g-tag"><option value="">Any tag</option>${m.tags.map((t) =>
           `<option value="${esc(t)}" ${t === S.graph.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>` : ""}
         <span class="g-count" id="g-count" aria-live="polite">${n(m.nodes.length, "concept", "concepts")} · ${n(links, "link", "links")} · ${n(sups, "supersedes edge", "supersedes edges")}</span>
@@ -509,7 +510,7 @@ function okfGraphModel(concepts, state) {
       <div class="g-legend" aria-label="Types: each one shows or hides its concepts">${m.legend.map((l) =>
         `<button class="g-key" data-type="${esc(l.type)}" aria-pressed="${l.hidden ? "false" : "true"}"><i style="background:${colour.get(l.type)}"></i>${esc(l.type)} · ${l.count}</button>`).join("")}</div>`;
     if (S.graph.sim) S.graph.sim.stop();
-    const svg = d3.select(box).append("svg").attr("class", "g-svg").attr("role", "img")
+    const svg = d3.select(box).append("svg").attr("class", "g-svg").classed("nolinks", !S.graph.links).attr("role", "img")
       .attr("aria-label", `${m.nodes.length} concepts and ${m.edges.length} edges`);
     const r0 = svg.node().getBoundingClientRect();
     const nodes = m.nodes.map((n) => ({ ...n, r: radius(n), ...(S.graph.pos.get(n.id) || {}) }));
@@ -520,7 +521,7 @@ function okfGraphModel(concepts, state) {
     for (const k of ["link", "sup"]) defs.append("marker").attr("id", `g-arrow-${k}`).attr("viewBox", "0 -4 8 8")
       .attr("refX", 8).attr("markerWidth", k === "sup" ? 6 : 4).attr("markerHeight", k === "sup" ? 6 : 4)
       .attr("orient", "auto")
-      .append("path").attr("class", k === "sup" ? "g-arrow sup" : "g-arrow").attr("d", "M0,-4L8,0L0,4");
+      .append("path").attr("class", "g-arrow").attr("d", "M0,-4L8,0L0,4");
     const root = svg.append("g");
     v.zoom = d3.zoom().scaleExtent([0.1, 8]).on("zoom", (ev) => {
       if (ev.sourceEvent) v.moved = true;
@@ -530,22 +531,20 @@ function okfGraphModel(concepts, state) {
     svg.call(v.zoom);
     svg.on("click", (ev) => { if (ev.target === svg.node()) closeCard(); });
     const edge = root.append("g").selectAll("line").data(edges).join("line")
-      .attr("class", (e) => e.kind === "supersedes" ? "g-edge sup" : "g-edge")
-      .attr("marker-end", (e) => `url(#g-arrow-${e.kind === "supersedes" ? "sup" : "link"})`);
+      .attr("class", (e) => e.kind === "supersedes" ? "g-edge sup" : "g-edge");
     const node = root.append("g").selectAll("g").data(nodes, (n) => n.id).join("g")
-      .attr("class", (n) => "g-node" + (n.deprecated ? " dep" : "") + (n.hub ? " hub" : ""));
+      .attr("class", (n) => "g-node" + (n.deprecated ? " dep" : ""));
     node.append("circle").attr("r", (n) => n.r).attr("fill", (n) => colour.get(n.type));
     node.append("title").text((n) => `${n.title || n.id}\n${n.type}${n.deprecated ? " · deprecated" : ""}\n${n.id}`);
-    node.append("text").attr("class", "g-short").attr("x", (n) => n.r + 3).attr("dy", "0.35em").text((n) => n.label);
-    node.append("text").attr("class", "g-full").attr("x", (n) => n.r + 3).attr("dy", "0.35em").text((n) => n.title || n.id);
+    node.append("text").attr("x", (n) => n.r + 3).attr("dy", "0.35em").text((n) => n.title || n.id);
     node.on("click", (ev, n) => { if (!ev.defaultPrevented) location.hash = "#" + slug(n.id); })
       .on("mouseenter", (ev, n) => markGraph(n.id)).on("mouseleave", () => markGraph());
     const aspect = Math.min(2.5, Math.max(0.6, v.w / v.h));
     const sim = d3.forceSimulation(nodes)
-      .force("link", d3.forceLink(edges).id((n) => n.id).distance((e) => 60 + e.source.r + e.target.r).strength(0.12))
-      .force("charge", d3.forceManyBody().strength(-260).distanceMax(260))
-      .force("x", d3.forceX().strength(0.04 / aspect)).force("y", d3.forceY().strength(0.04 * aspect))
-      .force("collide", d3.forceCollide((n) => n.r + 4).iterations(2));
+      .force("link", d3.forceLink(edges).id((n) => n.id).distance((e) => 50 + e.source.r + e.target.r).strength(0.04))
+      .force("charge", d3.forceManyBody().strength(-200).distanceMax(400))
+      .force("x", d3.forceX().strength(0.08 / aspect)).force("y", d3.forceY().strength(0.08 * aspect))
+      .force("collide", d3.forceCollide((n) => n.r + 14).iterations(2));
     S.graph.sim = sim;
     if (nodes.length && nodes.every((n) => n.x !== undefined)) sim.alpha(0.1);
     node.call(d3.drag()
@@ -569,7 +568,8 @@ function okfGraphModel(concepts, state) {
     markGraph();
   }
 
-  // The highlight: the open concept, or the node under the pointer, with its neighbours full and the rest dimmed.
+  // The highlight: the open concept, or the node under the pointer, with its neighbours full and the rest dimmed; its edges
+  // take the accent colour and an arrowhead, which no edge carries at rest.
   function markGraph(hover) {
     const f = S.graph.focus, cur = S.current, at = hover ?? cur;
     if (!f) return;
@@ -578,10 +578,12 @@ function okfGraphModel(concepts, state) {
     f.edge.each((e) => { if (end(e.source) === at) near.add(end(e.target)); if (end(e.target) === at) near.add(end(e.source)); });
     f.svg.classed("focus", !!at && f.node.data().some((n) => n.id === at));
     f.node.classed("cur", (n) => n.id === cur).classed("near", (n) => near.has(n.id));
-    f.edge.classed("near", (e) => end(e.source) === at || end(e.target) === at);
+    f.edge.classed("near", (e) => end(e.source) === at || end(e.target) === at)
+      .attr("marker-end", (e) => end(e.source) === at || end(e.target) === at ? `url(#g-arrow-${e.kind === "supersedes" ? "sup" : "link"})` : null);
   }
 
   $("g-pane").addEventListener("change", (e) => {
+    if (e.target.id === "g-links") { S.graph.links = e.target.checked; S.graph.focus?.svg.classed("nolinks", !S.graph.links); return; }
     if (e.target.id === "g-frag") S.graph.fragments = e.target.checked;
     else if (e.target.id === "g-tag") S.graph.tag = e.target.value === "" ? null : e.target.value;
     else return;
