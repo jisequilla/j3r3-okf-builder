@@ -50,6 +50,9 @@ INIT = ("--title", "T", "--description", "D", "--actor", "human:test")
 SKILLS_CHECKED = ("{n} skills: frontmatter valid, descriptions within limits, in the third person and without angle "
                   "brackets or straight double quotes")
 LIVE = "okf-live"
+INIT_RENAME = ("When the setup is written, pass on its last line to the person: Obsidian names the vault after its "
+               "folder, so 'Rename vault' renames `knowledge/` on disk and must not be used; to undo it, rename the "
+               "folder back to `knowledge`.")
 
 
 class Fail(Exception):
@@ -369,7 +372,8 @@ def m365(tmp: Path) -> None:
     """M365 export: within the companion limit, okf-capture carrying decision.md and okf-distill pointing to that
     copy, each exported skill self-contained, its okf_migrate.py migrating
     the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's projection, its okf-init
-    shipping a running okf_obsidian.py and its okf-lint reporting the fragment and question codes; its okf-review
+    shipping a running okf_obsidian.py whose last line is the 'Rename vault' warning and carrying step 7's sentence
+    on it, as the source does, and its okf-lint reporting the fragment and question codes; its okf-review
     carrying the note in place of the review page item, okf_viewer named nowhere in the package, and the export
     stopping on okf_viewer planted; OKF-WRITING-GUIDE.md beside each OKF-STANDARD.md, the check failing on a planted
     copy, okf-standard's inventory block naming the guide, and the skills and standalone zips that write or verify a
@@ -431,10 +435,14 @@ def m365(tmp: Path) -> None:
            and (ROOT / init / "okf_obsidian.py").is_file(), "okf-init: names okf_obsidian.py but does not ship it")
     viewer = tmp / "m365-obsidian"
     shutil.copytree(root / "knowledge", viewer)
-    uv(init / "okf_obsidian.py", viewer)
+    out = uv(init / "okf_obsidian.py", viewer)
     for f in (".obsidian/app.json", ".obsidian/.gitignore", "knowledge.base"):
         expect((viewer / f).is_file(), f"exported okf_obsidian.py did not write {f}")
-    print("exported okf_obsidian.py writes the viewer setup")
+    warned = ("Obsidian names the vault after its folder: 'Rename vault' would rename m365-obsidian/ on disk. Do not "
+              "use it; to undo it, rename the folder back to m365-obsidian.")
+    expect(last_line(out) == warned, f"exported okf_obsidian.py's last line is {last_line(out)!r}, not {warned!r}")
+    print("exported okf_obsidian.py writes the viewer setup and ends with the 'Rename vault' warning")
+    _init_rename({"source": PLUGIN / "skills" / "okf-init" / "SKILL.md", "Cowork package": M365 / "okf-init" / "SKILL.md"})
 
     q = tmp / "m365-questions"
     shutil.copytree(root / "knowledge", q)
@@ -825,8 +833,18 @@ def _straight_quote_planted(tmp: Path) -> None:
           "trigger phrase holding 'we' and a double-quoted YAML scalar")
 
 
+def _init_rename(copies: dict[str, Path]) -> None:
+    """okf-init's step 7 carries INIT_RENAME once in each copy."""
+    for where, path in copies.items():
+        n = text(path).count(INIT_RENAME)
+        expect(n == 1, f"okf-init in the {where} ({path}): the 'Rename vault' sentence of step 7 occurs {n} times, "
+                       "not once")
+    print(f"okf-init: step 7's 'Rename vault' sentence once in the {', '.join(copies)}")
+
+
 def copilot(tmp: Path) -> None:
-    """Copilot pack: every skill exported with its SKILL.md and the @okf agent naming each one; each SKILL.md's
+    """Copilot pack: every skill exported with its SKILL.md and the @okf agent naming each one; okf-init's step 7
+    carrying the 'Rename vault' sentence, as the source does; each SKILL.md's
     frontmatter valid, its description within the limits, in the third person and without angle brackets or straight
     double quotes, the check refusing a < or a > planted in a description and passing one in the body, refusing a
     straight double quote planted in a description and passing a curly-quoted trigger phrase; okf-review's review page item
@@ -857,6 +875,8 @@ def copilot(tmp: Path) -> None:
     expect(not missing, "okf.agent.md does not name: " + ", ".join(missing))
     expect((pack / "AGENTS.okf.md").is_file(), "the pack has no AGENTS.okf.md")
     print("copilot pack:", len(out), "skills, all named by the @okf agent")
+    _init_rename({"source": PLUGIN / "skills" / "okf-init" / "SKILL.md",
+                  "Copilot pack": Path("dist/copilot/.github/skills/okf-init/SKILL.md")})
     for where in (pack, ROOT / "dist" / "okf-copilot-pack.zip"):
         carried = guide_beside_standard(where)
         print(f"{where.relative_to(ROOT)}: {carried} place(s) carry {GUIDE} beside OKF-STANDARD.md, byte for byte the source")

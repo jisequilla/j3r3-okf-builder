@@ -764,3 +764,30 @@ def find_bundle(start: Path | None = None) -> Path | None:
         if cand.name == "knowledge" and (cand / "index.md").exists():
             return cand
     return None
+
+
+def renamed_bundles(asked: Path) -> list[Path]:
+    """The directories beside a missing bundle that look like it renamed in Obsidian: directly inside the parent of
+    the path asked for, each holding index.md and the setup okf_obsidian.py writes (.obsidian/app.json or
+    knowledge.base), in name order. Reads only that parent; an unreadable or missing parent gives none."""
+    asked = asked.resolve()
+    try:
+        entries = sorted(asked.parent.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return []
+
+    def looks_renamed(d: Path) -> bool:
+        try:
+            return d != asked and d.is_dir() and (d / "index.md").is_file() and (
+                (d / ".obsidian" / "app.json").is_file() or (d / "knowledge.base").is_file())
+        except OSError:
+            return False
+
+    return [d for d in entries if looks_renamed(d)]
+
+
+def renamed_hints(asked: Path) -> list[str]:
+    """One line per renamed_bundles candidate, naming how to undo an Obsidian 'Rename vault'."""
+    name = asked.resolve().name
+    return [f"{d}/ holds an OKF bundle with an Obsidian setup: if the vault was renamed in Obsidian, rename the folder "
+            f"back to {name}." for d in renamed_bundles(asked)]

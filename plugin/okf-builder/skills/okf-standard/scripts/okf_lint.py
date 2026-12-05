@@ -96,6 +96,7 @@ from okf_common import (  # noqa: E402
     link_spans,
     link_target,
     find_bundle,
+    renamed_hints,
     is_iso,
     is_iso_date_or_datetime,
     resolve_link,
@@ -1750,6 +1751,8 @@ def main(argv=None) -> int:
     bundle = Path(args.bundle).resolve() if args.bundle else find_bundle()
     if bundle is None or not bundle.is_dir():
         print("ERROR: bundle not found (knowledge/index.md). Pass its path.", file=sys.stderr)
+        for hint in renamed_hints(bundle if bundle is not None else Path.cwd() / "knowledge"):
+            print(hint, file=sys.stderr)
         return 2
     if args.profiles is not None:
         if args.no_profile:
@@ -5263,6 +5266,85 @@ def test_an_open_conflict_of_a_closed_instance_is_found_in_a_conflict_log_typed_
         "conflict-log.md": _as_tipo(_CONFLICT_LOG) + "| C-1 | x | D | fact | | open | |\n"})
     _list_instances(k / "requests")
     assert _rule16(lint(k)[0]) == [("CLOSED_LOOSE_END", "requests/req-1/conflict-log.md")]
+
+
+
+def _rn_repo(tmp_path: Path, candidates: dict[str, str]) -> Path:
+    """tmp_path/repo holding each named directory: an index.md plus, by its value, the Obsidian setup okf_obsidian.py
+    writes (".obsidian/app.json", "knowledge.base") or nothing more ("")."""
+    repo = (tmp_path / "repo").resolve()
+    repo.mkdir(parents=True)
+    for name, setup in candidates.items():
+        (repo / name).mkdir()
+        (repo / name / "index.md").write_text("# K\n", encoding="utf-8")
+        if setup:
+            (repo / name / setup).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name / setup).write_text("{}\n", encoding="utf-8")
+    return repo
+
+
+def _rn_listing(root: Path) -> list[tuple[str, bytes | None]]:
+    return sorted((str(p.relative_to(root)), None if p.is_dir() else p.read_bytes()) for p in root.rglob("*"))
+
+
+def _rn_run(repo: Path, argv: list[str], capsys) -> tuple[int, str, str]:
+    before = _rn_listing(repo)
+    code = main(argv)
+    cap = capsys.readouterr()
+    assert _rn_listing(repo) == before
+    return code, cap.out, cap.err
+
+
+_NOT_FOUND = "ERROR: bundle not found (knowledge/index.md). Pass its path.\n"
+
+
+def _rn_hint(d: Path) -> str:
+    return (f"{d}/ holds an OKF bundle with an Obsidian setup: if the vault was renamed in Obsidian, rename the folder "
+            "back to knowledge.\n")
+
+
+def test_a_renamed_bundle_beside_the_missing_one_is_named(tmp_path, capsys):
+    repo = _rn_repo(tmp_path, {"okf-vault": ".obsidian/app.json"})
+    assert _rn_run(repo, [str(repo / "knowledge")], capsys) == (2, "", _NOT_FOUND + _rn_hint(repo / "okf-vault"))
+
+
+def test_two_renamed_bundles_are_named_once_each_in_name_order(tmp_path, capsys):
+    repo = _rn_repo(tmp_path, {"zz-vault": ".obsidian/app.json", "aa-vault": "knowledge.base"})
+    assert _rn_run(repo, [str(repo / "knowledge")], capsys) == (
+        2, "", _NOT_FOUND + _rn_hint(repo / "aa-vault") + _rn_hint(repo / "zz-vault"))
+
+
+def test_no_candidate_beside_the_missing_bundle_gives_no_hint(tmp_path, capsys):
+    for i, candidates in enumerate(({}, {"notes": "", "docs": ""})):
+        repo = _rn_repo(tmp_path / str(i), candidates)
+        assert _rn_run(repo, [str(repo / "knowledge")], capsys) == (2, "", _NOT_FOUND)
+
+
+def test_with_no_path_a_renamed_bundle_in_the_cwd_is_named(tmp_path, capsys, monkeypatch):
+    repo = _rn_repo(tmp_path, {"okf-vault": "knowledge.base"})
+    monkeypatch.chdir(repo)
+    assert _rn_run(repo, [], capsys) == (2, "", _NOT_FOUND + _rn_hint(repo / "okf-vault"))
+
+
+def test_an_unreadable_parent_gives_no_hint_and_exit_2(tmp_path, capsys):
+    gone = tmp_path.resolve() / "nope" / "knowledge"
+    assert main([str(gone)]) == 2
+    cap = capsys.readouterr()
+    assert (cap.out, cap.err) == ("", _NOT_FOUND)
+
+
+def test_a_bundle_found_gives_no_hint_with_a_candidate_beside_it(tmp_path, capsys, monkeypatch):
+    repo = _rn_repo(tmp_path, {})
+    (repo / "knowledge").mkdir()
+    (repo / "knowledge" / "index.md").write_text('---\nokf_version: "0.2"\nokf_profile: "knowledge/3.0"\n---\n\n# K\n',
+                                                 encoding="utf-8")
+    monkeypatch.chdir(repo)
+    alone = [_rn_run(repo, argv, capsys) for argv in ([str(repo / "knowledge")], [])]
+    (repo / "okf-vault" / ".obsidian").mkdir(parents=True)
+    (repo / "okf-vault" / "index.md").write_text("# K\n", encoding="utf-8")
+    (repo / "okf-vault" / ".obsidian" / "app.json").write_text("{}\n", encoding="utf-8")
+    beside = [_rn_run(repo, argv, capsys) for argv in ([str(repo / "knowledge")], [])]
+    assert beside == alone and all(err == "" and "holds an OKF bundle" not in out for _, out, err in beside)
 
 
 if __name__ == "__main__":

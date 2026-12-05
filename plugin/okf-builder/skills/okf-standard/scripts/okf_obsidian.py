@@ -31,9 +31,13 @@ Usage:
 - Never overwrites an existing file unless given --force; prints `created <path>`, `rewritten <path>` (with --force)
   or `skipped (exists) <path>` for each file. The content depends only on the Domain Profile, written with sorted
   names and no timestamps, so a run is deterministic and, on the same profile, idempotent; rerun with --force after
-  changing an alias or a local type.
+  changing an alias or a local type. Every successful run then prints one more line: Obsidian names the vault after
+  its folder, so 'Rename vault' renames the bundle's folder on disk and must not be used; to undo it, rename the folder
+  back.
 - Exit: 2, writing nothing, when the bundle has no index.md or a path the setup needs is taken by something else
-  (`.obsidian` as a file, `knowledge.base` as a directory); else 0.
+  (`.obsidian` as a file, `knowledge.base` as a directory); else 0. Without index.md, each directory beside the path
+  asked for that holds index.md and this setup (`.obsidian/app.json` or `knowledge.base`) is named on stderr, in name
+  order, as the bundle perhaps renamed in Obsidian, with how to undo it; nothing is renamed.
 """
 from __future__ import annotations
 
@@ -44,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from okf_common import PROFILE_30, declared_profile  # noqa: E402
+from okf_common import PROFILE_30, declared_profile, renamed_hints  # noqa: E402
 from okf_profile import DECISION, Resolved, _subtypes, is_a, load_profile  # noqa: E402
 
 APP_JSON = """{
@@ -285,6 +289,12 @@ def write(path: Path, content: str, force: bool) -> str:
     return f"{'rewritten' if existed else 'created'} {path}"
 
 
+def rename_warning(root: Path) -> str:
+    """The line every successful run ends with: Obsidian's 'Rename vault' renames the bundle's folder on disk."""
+    return (f"Obsidian names the vault after its folder: 'Rename vault' would rename {root.name}/ on disk. Do not use "
+            f"it; to undo it, rename the folder back to {root.name}.")
+
+
 def blocked(root: Path) -> list[str]:
     """The paths the setup needs that something else holds: a parent that is not a directory, a target that is one."""
     out = []
@@ -306,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.bundle).resolve()
     if not (root / "index.md").is_file():
         sys.stderr.write(f"okf_obsidian: {root} is not an OKF bundle (no index.md)\n")
+        for hint in renamed_hints(root):
+            sys.stderr.write(hint + "\n")
         return 2
     taken = blocked(root)
     if taken:
@@ -318,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     files = {**FILES, "knowledge.base": render_base(prof)}
     for rel, content in files.items():
         print(write(root / rel, content, args.force))
+    print(rename_warning(root))
     return 0
 
 
@@ -331,6 +344,10 @@ def _bundle(tmp_path: Path) -> Path:
     return b
 
 
+WARNED = ("Obsidian names the vault after its folder: 'Rename vault' would rename {0}/ on disk. Do not use it; to "
+          "undo it, rename the folder back to {0}.")
+
+
 def _snapshot(b: Path) -> dict[str, bytes]:
     return {rel: (b / rel).read_bytes() for rel in FILES}
 
@@ -339,7 +356,7 @@ def test_creates_the_three_files(tmp_path, capsys):
     b = _bundle(tmp_path)
     assert main([str(b)]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out == [f"created {b / rel}" for rel in FILES]
+    assert out == [f"created {b / rel}" for rel in FILES] + [WARNED.format("knowledge")]
     assert _snapshot(b) == {rel: content.encode("utf-8") for rel, content in FILES.items()}
     assert (b / ".obsidian/.gitignore").read_text(encoding="utf-8").splitlines() == ["*", "!app.json", "!.gitignore"]
 
@@ -350,7 +367,8 @@ def test_second_run_skips_and_leaves_bytes(tmp_path, capsys):
     before = _snapshot(b)
     capsys.readouterr()
     assert main([str(b)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"skipped (exists) {b / rel}" for rel in FILES]
+    assert capsys.readouterr().out.splitlines() == [f"skipped (exists) {b / rel}" for rel in FILES] + [
+        WARNED.format("knowledge")]
     assert _snapshot(b) == before
 
 
@@ -362,7 +380,7 @@ def test_existing_app_json_left_untouched(tmp_path, capsys):
     assert main([str(b)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out == [f"skipped (exists) {b / '.obsidian/app.json'}", f"created {b / '.obsidian/.gitignore'}",
-                   f"created {b / 'knowledge.base'}"]
+                   f"created {b / 'knowledge.base'}", WARNED.format("knowledge")]
     assert (b / ".obsidian/app.json").read_text(encoding="utf-8") == own
     assert (b / ".obsidian/.gitignore").read_text(encoding="utf-8") == GITIGNORE
     assert (b / "knowledge.base").read_text(encoding="utf-8") == KNOWLEDGE_BASE
@@ -374,14 +392,16 @@ def test_force_rewrites_all_three(tmp_path, capsys):
     for rel in FILES:
         (b / rel).write_text("edited\n", encoding="utf-8")
     assert main([str(b), "--force"]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"rewritten {b / rel}" for rel in FILES]
+    assert capsys.readouterr().out.splitlines() == [f"rewritten {b / rel}" for rel in FILES] + [
+        WARNED.format("knowledge")]
     assert _snapshot(b) == {rel: content.encode("utf-8") for rel, content in FILES.items()}
 
 
 def test_force_on_a_fresh_bundle_reports_created(tmp_path, capsys):
     b = _bundle(tmp_path)
     assert main([str(b), "--force"]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"created {b / rel}" for rel in FILES]
+    assert capsys.readouterr().out.splitlines() == [f"created {b / rel}" for rel in FILES] + [
+        WARNED.format("knowledge")]
 
 
 def test_taken_paths_are_exit_2_and_write_nothing(tmp_path, capsys):
@@ -636,6 +656,87 @@ def test_app_json_keeps_links_relative_and_updated(tmp_path):
     # Obsidian saves app.json as JSON.stringify(settings, null, 2), with no final newline; any other bytes are
     # rewritten when a reader opens the vault, leaving the committed file modified
     assert raw == json.dumps(want, indent=2)
+
+
+
+def test_the_warning_ends_every_successful_run_with_the_folders_name(tmp_path, capsys):
+    b = tmp_path / "okf-vault"
+    b.mkdir()
+    (b / "index.md").write_text('---\nokf_version: "0.2"\nokf_profile: "knowledge/3.0"\n---\n\n# K\n', encoding="utf-8")
+    warned = ("Obsidian names the vault after its folder: 'Rename vault' would rename okf-vault/ on disk. Do not use it; "
+              "to undo it, rename the folder back to okf-vault.")
+    for args, verb in (([], "created"), ([], "skipped (exists)"), (["--force"], "rewritten")):
+        assert main([str(b), *args]) == 0
+        assert capsys.readouterr().out.splitlines() == [f"{verb} {b / rel}" for rel in FILES] + [warned]
+
+
+def _repo_with(tmp_path: Path, candidates: dict[str, str]) -> Path:
+    """tmp_path/repo holding each named directory: an index.md plus, by its value, the Obsidian setup okf_obsidian.py
+    writes (".obsidian/app.json", "knowledge.base") or nothing more ("")."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    for name, setup in candidates.items():
+        (repo / name).mkdir()
+        (repo / name / "index.md").write_text("# K\n", encoding="utf-8")
+        if setup:
+            (repo / name / setup).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name / setup).write_text("{}\n", encoding="utf-8")
+    return repo
+
+
+def _listing(root: Path) -> list[tuple[str, bytes | None]]:
+    return sorted((str(p.relative_to(root)), None if p.is_dir() else p.read_bytes()) for p in root.rglob("*"))
+
+
+def _hint(d: Path) -> str:
+    return (f"{d}/ holds an OKF bundle with an Obsidian setup: if the vault was renamed in Obsidian, rename the folder "
+            "back to knowledge.")
+
+
+def _missing(repo: Path, capsys) -> tuple[int, str, str]:
+    before = _listing(repo)
+    code = main([str(repo / "knowledge")])
+    cap = capsys.readouterr()
+    assert _listing(repo) == before
+    return code, cap.out, cap.err
+
+
+def test_a_renamed_bundle_beside_the_missing_one_is_named(tmp_path, capsys):
+    repo = _repo_with(tmp_path, {"okf-vault": ".obsidian/app.json"}).resolve()
+    assert _missing(repo, capsys) == (
+        2, "", f"okf_obsidian: {repo / 'knowledge'} is not an OKF bundle (no index.md)\n{_hint(repo / 'okf-vault')}\n")
+
+
+def test_two_renamed_bundles_are_named_once_each_in_name_order(tmp_path, capsys):
+    repo = _repo_with(tmp_path, {"zz-vault": ".obsidian/app.json", "aa-vault": "knowledge.base"}).resolve()
+    assert _missing(repo, capsys) == (
+        2, "", f"okf_obsidian: {repo / 'knowledge'} is not an OKF bundle (no index.md)\n"
+               f"{_hint(repo / 'aa-vault')}\n{_hint(repo / 'zz-vault')}\n")
+
+
+def test_no_candidate_beside_the_missing_bundle_gives_no_hint(tmp_path, capsys):
+    for i, candidates in enumerate(({}, {"notes": "", "docs": ""})):
+        repo = _repo_with(tmp_path / str(i), candidates).resolve()
+        assert _missing(repo, capsys) == (
+            2, "", f"okf_obsidian: {repo / 'knowledge'} is not an OKF bundle (no index.md)\n")
+
+
+def test_an_unreadable_parent_gives_no_hint_and_exit_2(tmp_path, capsys):
+    gone = tmp_path.resolve() / "nope" / "knowledge"
+    assert main([str(gone)]) == 2
+    cap = capsys.readouterr()
+    assert (cap.out, cap.err) == ("", f"okf_obsidian: {gone} is not an OKF bundle (no index.md)\n")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_bundle_found_gives_no_hint_with_a_candidate_beside_it(tmp_path, capsys):
+    repo = _repo_with(tmp_path, {"okf-vault": ".obsidian/app.json"}).resolve()
+    b = _bundle(repo)
+    vault = _listing(repo / "okf-vault")
+    assert main([str(b)]) == 0
+    cap = capsys.readouterr()
+    assert (cap.out.splitlines(), cap.err) == ([f"created {b / rel}" for rel in FILES] + [WARNED.format("knowledge")], "")
+    assert _listing(repo / "okf-vault") == vault
 
 
 if __name__ == "__main__":
