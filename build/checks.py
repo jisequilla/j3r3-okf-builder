@@ -1709,6 +1709,31 @@ def graph_bundle(bundle: Path, concepts: list[dict], tmp: Path) -> None:
     print(f"{bundle}: the graph function under node matches the rules: " + "; ".join(counts))
 
 
+GRAPH_RADIUS_RE = re.compile(r"^  const radius = (\(n\) => .*);$", re.M)
+GRAPH_RADIUS_DEGREES = 2000
+# The radius okf-1lj.19's first round drew: a fragment of degree 2 or more larger than a concept of degree 0
+GRAPH_RADIUS_PLANT = "(n) => n.layer === \"fragments\" ? Math.min(11, 3.5 + 1.3 * Math.sqrt(n.degree)) : Math.min(16, 5 + 1.8 * Math.sqrt(n.degree))"
+
+
+def graph_radius(page: str, tmp: Path) -> tuple[list[float], list[float]]:
+    """The Graph view's node radius, the template's radius function run with node on degrees 0 to 2,000 for a fragment
+    and for a concept: each grows with degree, within a fixed range, and the largest fragment is smaller than the
+    smallest concept, so fragments stay the smaller whatever the degrees. Returns both lists of radii."""
+    found = GRAPH_RADIUS_RE.findall(page)
+    expect(len(found) == 1, "the template holds no one 'const radius = (n) => …;' line")
+    script = tmp / "radius.js"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(f"const radius = {found[0]};\nconst ds = [...Array({GRAPH_RADIUS_DEGREES + 1}).keys()];\n"
+                      'process.stdout.write(JSON.stringify(["fragments", "base"].map((layer) => '
+                      "ds.map((degree) => radius({ layer, degree })))));\n", encoding="utf-8")
+    frag, concept = json.loads(run("node", script))
+    for name, r in (("fragment", frag), ("concept", concept)):
+        expect(all(a <= b for a, b in zip(r, r[1:])) and r[0] < r[-1], f"a {name}'s radius does not grow with degree: {r[:5]}…")
+    expect(max(frag) < min(concept), f"a fragment is drawn larger than a concept: fragments reach {max(frag)} px, "
+           f"concepts start at {min(concept)} px (fragment of degree {frag.index(max(frag))})")
+    return frag, concept
+
+
 VIEWER_DOCTYPE, VIEWER_CHARSET = "<!DOCTYPE html>", '<meta charset="utf-8">'
 VIEWER_VIEWS = ("round", "all", "fragments", "deprecated", "open", "graph")
 VIEWER_ID_RE = re.compile(r"""\bid=\\?["'`]([^"'`\\]*)|\.attr\(\s*["'`]id["'`]\s*,\s*["'`]([^"'`]*)|\.id\s*=\s*["'`]([^"'`]*)""")
@@ -1751,8 +1776,9 @@ def viewer(tmp: Path) -> None:
     sixteen nodes of degree 2, an identifier label only from a title starting with capital letters whose identifier
     ends in a colon, a planted bug of each turning it red; neither okf-review's
     SKILL.md nor okf_viewer.py holds '~~'; the template's first line is <!DOCTYPE html> and <meta charset="utf-8"> lies
-    within its first 1,024 bytes, a copy without either failing the check; no element's id equals a view's hash name, a
-    copy with id="graph" failing the check"""
+    within its first 1,024 bytes, a copy without either failing the check; the Graph view's node radius grows with degree
+    and every fragment is drawn smaller than every concept, at any degree, a planted radius of up to 11 px failing the
+    check; no element's id equals a view's hash name, a copy with id="graph" failing the check"""
     import zipfile
 
     expect(shutil.which("node"), "node is not on PATH: the viewer step runs the Knowledge Viewer's graph function "
@@ -1778,6 +1804,16 @@ def viewer(tmp: Path) -> None:
         else:
             raise Fail(f"viewer_head passes on a copy of the template without {line}")
     print(f"the template opens with {VIEWER_DOCTYPE} and {VIEWER_CHARSET}; the check fails on a copy without either")
+    frag, concept = graph_radius(page, tmp / "viewer-radius")
+    expect(GRAPH_RADIUS_RE.findall(page)[0] != GRAPH_RADIUS_PLANT, "the template still draws the planted radius")
+    try:
+        graph_radius(GRAPH_RADIUS_RE.sub(lambda m: "  const radius = " + GRAPH_RADIUS_PLANT + ";", page), tmp / "viewer-radius")
+    except Fail as e:
+        print(f"planted a fragment radius up to 11 px: red (…{str(e)[-110:]})")
+    else:
+        raise Fail("graph_radius passes with a fragment radius up to 11 px planted")
+    print(f"node radius under node, degrees 0 to {GRAPH_RADIUS_DEGREES}: fragments {min(frag)}–{max(frag)} px, concepts "
+          f"{min(concept)}–{max(concept)} px, each growing with degree, every fragment smaller than every concept")
     ids = viewer_ids(template)
     expect('id="g-pane"' in page, 'the template does not hold id="g-pane", the Graph view\'s pane')
     planted_id = tmp / "viewer-head" / "id-graph.html"
