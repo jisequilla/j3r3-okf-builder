@@ -23,6 +23,7 @@ To close an operational instance into its parent, follow **Closing mode**, at th
    | In the fragment | Goes to |
    |---|---|
    | A decision, a fact, a definition | A concept in `base/`, by one of the five kinds below |
+   | A number the business computes (a metric) | A `Metric` in `base/metrics/` (template `metric.md`), by one of the five kinds below. What the record does not say is never guessed: who owns the definition (`owner`), whether a sanctioned computation exists, and when it goes stale (`stale_after`) each become an `Open Question` by the next row. A sanctioned computation in the record is an `Attested Computation` in `base/computations/` (template `computation.md`) that the Metric links to |
    | A question nobody in the record answers | An *Addition* of an `Open Question` in `base/questions/<kebab-slug>.md` (template `open-question.md`), with `owner` (the actor who must get it answered, `human:<id>`; ask if the record does not name one), `question_status: open` and `asked_in: /fragments/<file>`; unless the same question is already open there, which makes it a Confirmation of that question |
    | An answer to a question open in `base/questions/` | An *Addition* or *Update* of the concept that holds the answer, citing the fragment and the question, plus an *Update* of the question that sets `question_status: answered` and `answered_by` (step 6) |
    | A proposal nobody has validated | A decision with `decision_status: proposed`, or an `Open Question`: propose one in the change set and let the person pick |

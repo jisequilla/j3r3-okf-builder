@@ -1034,6 +1034,63 @@ def live_capture(tmp: Path) -> None:
     print(f"README.md counts {n} skills once in each of {', '.join(repr(p) for p in counts)}")
 
 
+# What okf-distill and okf-capture never guess about a metric, each named in both skills: its owner, whether a
+# sanctioned computation exists, and when it goes stale
+METRIC_UNKNOWNS = ("`owner`", "sanctioned computation", "`stale_after`")
+# okf-distill step 4's metric row, its second cell word for word
+METRIC_ROW = ("A `Metric` in `base/metrics/` (template `metric.md`), by one of the five kinds below. What the record "
+              "does not say is never guessed: who owns the definition (`owner`), whether a sanctioned computation "
+              "exists, and when it goes stale (`stale_after`) each become an `Open Question` by the next row. A "
+              "sanctioned computation in the record is an `Attested Computation` in `base/computations/` (template "
+              "`computation.md`) that the Metric links to")
+# okf-capture step 2's metric line starts with this
+METRIC_LINE = '- "metric X is computed…" →'
+
+
+def _metric_wrong(distill: str, capture: str) -> list[str]:
+    """What okf-distill's metric row and okf-capture's metric line lack: the row's second cell once, as a cell of its
+    table, and each of METRIC_UNKNOWNS in that row and in the line."""
+    wrong = []
+    rows = [line for line in distill.splitlines() if f"| {METRIC_ROW} |" in line]
+    if distill.count(METRIC_ROW) != 1 or len(rows) != 1:
+        wrong.append(f"okf-distill holds its metric row {distill.count(METRIC_ROW)} times, not once")
+    lines = [line for line in capture.splitlines() if line.strip().startswith(METRIC_LINE)]
+    if len(lines) != 1:
+        wrong.append(f"okf-capture holds {len(lines)} lines starting {METRIC_LINE!r}, not one")
+    for name, found in (("okf-distill's metric row", rows), ("okf-capture's metric line", lines)):
+        wrong += [f"{name} does not name {u}" for u in METRIC_UNKNOWNS if found and u not in found[0]]
+    return wrong
+
+
+def metric_routing(tmp: Path) -> None:
+    """okf-distill step 4's metric row once and okf-capture's metric line, both naming the owner, whether a sanctioned
+    computation exists and stale_after, in the source, the Copilot pack, the Cowork package and the agent package; the
+    check failing on the row removed or reworded and on each name dropped from the line (reads the m365 and copilot
+    steps' output)"""
+    places = {"source": PLUGIN / "skills",
+              "Copilot pack": Path("dist/copilot/.github/skills"),
+              "Cowork package": M365,
+              "agent package": Path("dist/m365/agent-package/skills")}
+    for where, skills in places.items():
+        wrong = _metric_wrong(text(skills / "okf-distill" / "SKILL.md"), text(skills / "okf-capture" / "SKILL.md"))
+        expect(not wrong, f"in the {where}: {'; '.join(wrong)}")
+    print(f"okf-distill's metric row once and okf-capture's metric line, both naming {', '.join(METRIC_UNKNOWNS)}, in "
+          f"the {', '.join(places)}")
+
+    distill = text(places["source"] / "okf-distill" / "SKILL.md")
+    capture = text(places["source"] / "okf-capture" / "SKILL.md")
+    row = next(line for line in distill.splitlines() if f"| {METRIC_ROW} |" in line) + "\n"
+    line = next(line for line in capture.splitlines() if line.strip().startswith(METRIC_LINE))
+    plants = {"the row removed": (distill.replace(row, "", 1), capture),
+              "the row reworded": (distill.replace("each become an `Open Question`", "each may become an `Open Question`", 1),
+                                   capture)}
+    for u in METRIC_UNKNOWNS:
+        plants[f"{u} dropped from the line"] = (distill, capture.replace(line, line.replace(u, "it"), 1))
+    missed = [name for name, (d, c) in plants.items() if not _metric_wrong(d, c)]
+    expect(not missed, f"the metric check misses: {missed}")
+    print(f"the metric check fails on {', '.join(plants)}")
+
+
 def bundles(tmp: Path) -> None:
     """this repo's bundles are on knowledge/3.0; the 2.0 fixture equals examples/knowledge at 00e510e, before
     its migration"""
@@ -2387,6 +2444,7 @@ def closing(tmp: Path) -> None:
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture,
+         "metric-routing": metric_routing,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
          "closing": closing}
