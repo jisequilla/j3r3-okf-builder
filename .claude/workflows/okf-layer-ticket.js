@@ -40,8 +40,8 @@ const REVIEW = { type: 'object', properties: {
 
 const CLASSIFY = { type: 'object', properties: {
   rulings: { type: 'array', items: { type: 'object', properties: {
-    index: { type: 'integer' }, blocking: { type: 'boolean' }, bar_item: { type: 'string' }, reason: { type: 'string' },
-  }, required: ['index', 'blocking', 'bar_item', 'reason'] } },
+    index: { type: 'integer' }, outcome: { type: 'string', enum: ['blocking', 'not_blocking', 'owner'] }, bar_item: { type: 'string' }, reason: { type: 'string' },
+  }, required: ['index', 'outcome', 'bar_item', 'reason'] } },
 }, required: ['rulings'] }
 
 const REBASE = { type: 'object', properties: {
@@ -49,13 +49,14 @@ const REBASE = { type: 'object', properties: {
   changed_files: { type: 'array', items: { type: 'string' } },
   only_conflicting: { type: 'boolean' },
   findings: { type: 'array', items: { type: 'string' } },
-}, required: ['head_sha', 'changed_files', 'only_conflicting', 'findings'] }
+  already_on_main: { type: 'array', items: { type: 'string' } },
+}, required: ['head_sha', 'changed_files', 'only_conflicting', 'findings', 'already_on_main'] }
 
 if (args.rebase) {
   const { pr, reviewed_sha, files } = args.rebase
   phase('Rebase')
   const r = await agent(`${READ}
-You are a reviewer with fresh context. PR #${pr} of jisequilla/j3r3-okf-builder was reviewed at commit ${reviewed_sha}, then rebased onto main to resolve a conflict in ${files.join(', ')}. Check that the rebase changed nothing else. In a fresh clone in the scratchpad: git fetch origin; git fetch origin ${reviewed_sha}; head = gh pr view ${pr} --json headRefOid; old base = git merge-base ${reviewed_sha} origin/main; new base = git merge-base <head> origin/main. Run git range-diff <old base>..${reviewed_sha} <new base>..<head>, and list in changed_files every file whose patch differs between the two ranges. only_conflicting is true when changed_files is a subset of the conflicting files and, in each of them, the difference only reconciles the PR's change with what main added there. Each finding names a file and what changed beyond that reconciliation. Do not edit the PR or post comments.`, { label: `rebase:${ticket}`, phase: 'Rebase', schema: REBASE })
+You are a reviewer with fresh context. PR #${pr} of jisequilla/j3r3-okf-builder was reviewed at commit ${reviewed_sha}, then rebased onto main to resolve a conflict in ${files.join(', ')}. Check that the rebase changed nothing else. In a fresh clone in the scratchpad: git fetch origin; git fetch origin ${reviewed_sha}; head = gh pr view ${pr} --json headRefOid; old base = git merge-base ${reviewed_sha} origin/main; new base = git merge-base <head> origin/main. Run git range-diff <old base>..${reviewed_sha} <new base>..<head>, and list in changed_files every file whose patch differs between the two ranges. A file outside the conflicting files whose patch differs only because hunks of the PR vanished, each of them a change main already holds byte for byte, goes in already_on_main (an empty list when there is none): it is reported, it is not a finding, and it does not make only_conflicting false. only_conflicting is true when every file of changed_files not in already_on_main is a conflicting file and, in each conflicting file, the difference only reconciles the PR's change with what main added there. Each finding names a file and what changed beyond that reconciliation; any line added or altered outside the conflicting files is a finding. Do not edit the PR or post comments.`, { label: `rebase:${ticket}`, phase: 'Rebase', schema: REBASE })
   const clean = !!r && r.only_conflicting && r.findings.length === 0
   return { ticket, stage: 'rebase', pr, rebase: r, reviewed_sha: clean ? r.head_sha : null }
 }
@@ -74,10 +75,12 @@ You are the pre-flight checker. Read the ticket against the current code on orig
   const notes = [...pre.false_premises, ...pre.ambiguities].map(s => `- ${s}`).join('\n') || '- none'
   build = await agent(`${READ}
 You are the builder. You are in an isolated git worktree of the repo. ${args.continueBranch
-    ? `A previous builder was interrupted. Its partial work is the local WIP commit on branch ${args.continueBranch} (not pushed): git fetch origin; git checkout ${args.continueBranch}. Read the ticket again (it may have changed since that builder started, for example with decisions settled for the builder), review what the WIP did against it, keep what is right, fix what is not, and finish the rest. Before pushing, squash the WIP into your final commit(s) so no "WIP" commit reaches the PR (git reset --soft origin/main, then commit). Implement`
+    ? `A previous builder was interrupted. Its partial work is the local WIP commit on branch ${args.continueBranch} (not pushed). Work on a detached HEAD, because another worktree may hold that branch: git fetch origin; git switch --detach ${args.continueBranch}. Read the ticket again (it may have changed since that builder started, for example with decisions settled for the builder), review what the WIP did against it, keep what is right, fix what is not, and finish the rest. Before pushing, squash the WIP into your final commit(s) so no "WIP" commit reaches the PR (git reset --soft origin/main, then commit). Implement`
     : `Start a branch from origin/main (git fetch origin; git checkout -b ${bead.replace(/\./g, '-')} origin/main). Implement`} the ticket within its closed file list. Pre-flight notes to take into account:
 ${notes}
-Prove each acceptance criterion by revert → red → restore where it is code, and by the stated check otherwise. ${LINT} Commit, push, and open a DRAFT PR to main with gh (gh auth switch -u jisequilla first) whose title follows Conventional Commits (feat:, fix:, docs:, refactor:, test:, build:, ci:, chore:; ! for a breaking change; DEC-0005) and whose body has: what changed, each criterion with the pasted evidence, a "Left unclear" section listing what the ticket left unclear and the reading you took (also returned in unclear; "none" when nothing was), and "Ticket: ${ticket} (bead ${bead})". If you must stop (a needed file outside the list, a criterion impossible), still push what you have, open the draft PR and explain in stopped_reason; otherwise stopped_reason is "".`, { label: `build:${ticket}`, phase: 'Build', schema: BUILD, isolation: 'worktree' })
+Prove each acceptance criterion by revert → red → restore where it is code, and by the stated check otherwise. ${LINT} ${args.continueBranch
+    ? `Commit, push with git push origin HEAD:refs/heads/${args.continueBranch}, and open a DRAFT PR to main with gh pr create --head ${args.continueBranch}`
+    : 'Commit, push, and open a DRAFT PR to main with gh'} (gh auth switch -u jisequilla first) whose title follows Conventional Commits (feat:, fix:, docs:, refactor:, test:, build:, ci:, chore:; ! for a breaking change; DEC-0005) and whose body has: what changed, each criterion with the pasted evidence, a "Left unclear" section listing what the ticket left unclear and the reading you took (also returned in unclear; "none" when nothing was), and "Ticket: ${ticket} (bead ${bead})". If you must stop (a needed file outside the list, a criterion impossible), still push what you have, open the draft PR and explain in stopped_reason; otherwise stopped_reason is "".`, { label: `build:${ticket}`, phase: 'Build', schema: BUILD, isolation: 'worktree' })
   if (!build || !build.pr_number) return { ticket, stage: 'build', pre, build }
 }
 
@@ -91,19 +94,28 @@ A finding may be about the ticket itself (a criterion that is wrong, missing or 
 Label every finding against the ticket's blocking bar: "blocking" if the bar names it; "fix" for real defects outside the bar; "nit" otherwise. Another agent rules on the bar from your summaries, so write each summary to say what fails and how it shows. Do not edit the PR or post comments.`, { label: `review:${ticket}:${l.key}:r${round}`, phase: 'Review', schema: REVIEW })))
 
 // Principle 7 of the doctrine: the bar decides, not the reviewer's label; the reviewer that wrote a label never grades it.
+// Waiving an item of the bar is the owner's decision: a not_blocking ruling that quotes an item of the bar goes to the owner.
+const NONE = ['', 'none']
+const outcomeOf = (r) => {
+  if (r.outcome === 'blocking') return 'blocking'
+  if (r.outcome === 'not_blocking' && NONE.includes(String(r.bar_item ?? '').trim().toLowerCase())) return 'not_blocking'
+  return 'owner'
+}
 const classify = async (round, findings) => {
-  if (!findings.length) return { blocking: [], classifier_failed: false }
+  if (!findings.length) return { blocking: [], for_owner: [], classifier_failed: false }
   phase('Classify')
   const list = findings.map((f, i) => `${i}. [labelled ${f.severity}] ${f.file}: ${f.summary} (reviewer's reason: ${f.why_blocking_per_bar})`).join('\n')
   const c = await agent(`${READ}
-You rule on review findings against the ticket's blocking bar, with fresh context. Read the bar and the acceptance criteria in the ticket; do not read the PR. For each finding below, decide whether the bar makes it blocking, whatever the reviewer's label says, in either direction: a finding labelled fix or nit that breaks an item of the bar (for example a criterion whose check would not fail on revert, when the bar names an unproven criterion) is blocking; a finding labelled blocking that no item of the bar names is not. Quote in bar_item the item of the bar it breaks, or "none". ${VERIFIED} Return one ruling per finding, by its index.
+You rule on review findings against the ticket's blocking bar, with fresh context. Read the bar and the acceptance criteria in the ticket; do not read the PR. For each finding below, decide whether the bar makes it blocking, whatever the reviewer's label says, in either direction: a finding labelled fix or nit that breaks an item of the bar (for example a criterion whose check would not fail on revert, when the bar names an unproven criterion) is blocking; a finding labelled blocking that no item of the bar names is not. Give each finding an outcome: outcome blocking when the bar makes it blocking; owner when items of the bar conflict over it, or when ruling it not blocking would waive an item of the bar (waiving one is the owner's decision); not_blocking otherwise. Quote in bar_item the item of the bar it breaks; a not_blocking ruling quotes bar_item "none" (the bare word none), and a not_blocking ruling that quotes an item of the bar is handed to the owner. ${VERIFIED} Return one ruling per finding, by its index.
 ${list}`, { label: `classify:${ticket}:r${round}`, phase: 'Classify', schema: CLASSIFY })
   const ruled = new Map((c?.rulings ?? []).map(r => [r.index, r]))
   if (!c || findings.some((_, i) => !ruled.has(i))) {
-    return { blocking: findings.filter(f => f.severity === 'blocking'), classifier_failed: true }
+    return { blocking: findings.filter(f => f.severity === 'blocking'), for_owner: [], classifier_failed: true }
   }
+  const pick = (outcome, extra) => findings.flatMap((f, i) => outcomeOf(ruled.get(i)) === outcome ? [{ ...f, ...extra(ruled.get(i)) }] : [])
   return {
-    blocking: findings.flatMap((f, i) => ruled.get(i).blocking ? [{ ...f, bar_item: ruled.get(i).bar_item }] : []),
+    blocking: pick('blocking', r => ({ bar_item: r.bar_item })),
+    for_owner: pick('owner', r => ({ bar_item: r.bar_item, reason: r.reason, round })),
     classifier_failed: false,
   }
 }
@@ -113,26 +125,29 @@ let reviews = []
 let blocking = []
 let classifier_failed = false
 const history = []
+const for_owner = []
+const reviewAndClassify = async () => {
+  reviews = (await review(round)).filter(Boolean)
+  const findings = reviews.flatMap(r => r.findings)
+  const c = await classify(round, findings)
+  ;({ blocking, classifier_failed } = c)
+  for_owner.push(...c.for_owner)
+  history.push({ round, findings, blocking, for_owner: c.for_owner, classifier_failed })
+}
 if (args.fix) {
   blocking = args.fix.findings
 } else {
-  reviews = (await review(round)).filter(Boolean)
-  const findings = reviews.flatMap(r => r.findings)
-  ;({ blocking, classifier_failed } = await classify(round, findings))
-  history.push({ round, findings, blocking, classifier_failed })
+  await reviewAndClassify()
 }
 while (blocking.length && round < 2) {
   round++
   phase('Fix')
   await agent(`${READ}
-You fix review findings on PR #${build.pr_number} (branch ${build.branch}). You are in an isolated worktree: git fetch origin; git checkout ${build.branch}. Fix only these blocking findings, within the ticket's file list:
+You fix review findings on PR #${build.pr_number} (branch ${build.branch}). You are in an isolated worktree. Work on a detached HEAD, because another worktree may hold the branch; never create a local branch and never check one out: git fetch origin; git switch --detach origin/${build.branch}. Fix only these blocking findings, within the ticket's file list:
 ${blocking.map(f => `- ${f.file}: ${f.summary} (${f.bar_item ?? f.why_blocking_per_bar})`).join('\n')}
-Re-prove the affected criteria. ${LINT} Push, and append a "Fix round ${round}" section with the evidence to the PR body (gh pr edit --body-file).`, { label: `fix:${ticket}:r${round}`, phase: 'Fix', isolation: 'worktree' })
-  reviews = (await review(round)).filter(Boolean)
-  const findings = reviews.flatMap(r => r.findings)
-  ;({ blocking, classifier_failed } = await classify(round, findings))
-  history.push({ round, findings, blocking, classifier_failed })
+Re-prove the affected criteria. ${LINT} Commit, push with git push origin HEAD:${build.branch}, and append a "Fix round ${round}" section with the evidence to the PR body (gh pr edit --body-file).`, { label: `fix:${ticket}:r${round}`, phase: 'Fix', isolation: 'worktree' })
+  await reviewAndClassify()
 }
 const heads = [...new Set(reviews.map(r => r.head_sha))]
 const reviewed_sha = heads.length === 1 ? heads[0] : null
-return { ticket, pr: build.pr_number, branch: build.branch, criteria: build.criteria, unclear: build.unclear, stopped_reason: build.stopped_reason, pre, rounds: round, open_blocking: blocking, classifier_failed, reviewed_sha, sha_mismatch: heads.length > 1, history }
+return { ticket, pr: build.pr_number, branch: build.branch, criteria: build.criteria, unclear: build.unclear, stopped_reason: build.stopped_reason, pre, rounds: round, open_blocking: blocking, for_owner, classifier_failed, reviewed_sha, sha_mismatch: heads.length > 1, history }

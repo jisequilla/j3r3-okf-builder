@@ -914,7 +914,13 @@ def workflows(tmp: Path) -> None:
     sessions starts both recipes once each with hc run, in the background, without a parent and under those names,
     with the caller's PATH and just's absolute path, and shows each in the Herdr.app space okf-builder in a tab named
     after its recipe; run against stub programs, just sessions tells a missing herdr-app from a closed Herdr.app and
-    its last line names only the sessions it placed"""
+    its last line names only the sessions it placed; okf-layer-ticket.js starts with export const meta as a pure literal
+    and, run with node (the step fails when node is not on PATH) with stubbed agents, gives the returns, agents called
+    and prompts of okf-u00's tables: a classifier ruling owner, or not_blocking quoting an item of the bar, goes to
+    for_owner and never to a fix agent; a rebase whose other changed files main already holds keeps its reviewed_sha;
+    fix agents and a resumed builder work on a detached HEAD; each of three planted bugs turns it red"""
+    expect(shutil.which("node"), "node is not on PATH: the workflows step runs .claude/workflows/okf-layer-ticket.js "
+           "with node and stubbed agents; install node and run it again")
     found = sorted(p.relative_to(ROOT) for p in (ROOT / ".claude" / "workflows").glob("*.js"))
     expect(found, "no workflow in .claude/workflows")
     resource = re.compile(r"^resource: (/\.claude/workflows/\S+)\s*$", re.M)
@@ -928,6 +934,7 @@ def workflows(tmp: Path) -> None:
     expect(not bad, "; ".join(bad))
     print(len(found), "workflows linked both ways with", len(concepts), "concepts")
     _sessions(tmp)
+    _layer_ticket(tmp)
 
 
 SESSIONS = {"router": "okf-router-session", "worker": "okf-worker-session"}
@@ -1174,6 +1181,216 @@ esac
         if got_dos != dos:
             bad.append(f"just sessions, {case}: calls herdr-app {got_dos}, not {dos}")
     return bad
+
+
+# The okf-layer-ticket workflow run with node outside the workflow runtime, its agents stubbed (okf-u00)
+LAYER_TICKET = Path(".claude/workflows/okf-layer-ticket.js")
+LAYER_HARNESS = r"""
+const fs = require("fs");
+const [script, input] = process.argv.slice(2);
+const src = fs.readFileSync(script, "utf8");
+const AsyncFunction = (async () => {}).constructor;
+const run = new AsyncFunction("args", "agent", "parallel", "phase", src.slice("export ".length));
+(async () => {
+  const out = [];
+  for (const c of JSON.parse(fs.readFileSync(input, "utf8"))) {
+    const calls = [];
+    const agent = async (prompt, opts) => {
+      calls.push({ label: opts.label, prompt, schema: opts.schema ?? null });
+      const reply = c.replies[opts.label];
+      return reply === undefined ? null : JSON.parse(JSON.stringify(reply));
+    };
+    const parallel = (fns) => Promise.all(fns.map((f) => f()));
+    let result, error = null;
+    try { result = await run(c.args, agent, parallel, () => {}); } catch (e) { error = String(e && e.stack || e); }
+    out.push({ result, error, calls });
+  }
+  process.stdout.write(JSON.stringify(out));
+})();
+"""
+LT_ARGS = {"ticket": "okf-t", "bead": "okf-t.1", "ticketPath": "/t/ticket.md", "commonPath": "/t/common.md"}
+LT_F0 = {"severity": "blocking", "file": "a.md", "summary": "F0-SUMMARY fails", "why_blocking_per_bar": "F0-WHY"}
+LT_F1 = {"severity": "fix", "file": "b.md", "summary": "F1-SUMMARY fails", "why_blocking_per_bar": "F1-WHY"}
+LT_LABELS = {
+    "pre": "preflight:okf-t", "build": "build:okf-t", "c0": "review:okf-t:correctness:r0", "t0": "review:okf-t:tests:r0",
+    "k0": "classify:okf-t:r0", "fix1": "fix:okf-t:r1", "c1": "review:okf-t:correctness:r1",
+    "t1": "review:okf-t:tests:r1", "k1": "classify:okf-t:r1", "fix2": "fix:okf-t:r2",
+    "c2": "review:okf-t:correctness:r2", "t2": "review:okf-t:tests:r2",
+}
+CRITERION, CLOSED = "a criterion not met", "a file outside the closed list"
+
+
+def _lt_rule(index: int, outcome: str, bar_item: str) -> dict:
+    return {"index": index, "outcome": outcome, "bar_item": bar_item, "reason": f"R{index}"}
+
+
+def _lt_replies(rulings: list[dict] | None, **more) -> dict:
+    """Pre-flight proceeds, the builder returns PR 7 on okf-x, the correctness reviewer finds F0 and F1 and the tests
+    reviewer nothing, both at one head; every later review finds nothing."""
+    L = LT_LABELS
+    replies = {L["pre"]: {"proceed": True, "false_premises": [], "ambiguities": [], "owner_decisions": []},
+               L["build"]: {"pr_number": 7, "branch": "okf-x", "criteria": [], "unclear": [], "stopped_reason": ""},
+               L["c0"]: {"head_sha": "h0", "findings": [LT_F0, LT_F1]}, L["t0"]: {"head_sha": "h0", "findings": []},
+               L["c1"]: {"head_sha": "h1", "findings": []}, L["t1"]: {"head_sha": "h1", "findings": []},
+               L["c2"]: {"head_sha": "h2", "findings": []}, L["t2"]: {"head_sha": "h2", "findings": []}}
+    if rulings is not None:
+        replies[L["k0"]] = {"rulings": rulings}
+    replies.update(more)
+    return replies
+
+
+def _lt_owner(f: dict, bar_item: str, reason: str, rnd: int) -> dict:
+    return {**f, "bar_item": bar_item, "reason": reason, "round": rnd}
+
+
+def _lt_history(rnd: int, findings: list, blocking: list, for_owner: list, failed: bool = False) -> dict:
+    return {"round": rnd, "findings": findings, "blocking": blocking, "for_owner": for_owner, "classifier_failed": failed}
+
+
+def _lt_cases() -> list[tuple[str, dict, dict, dict]]:
+    """(name, args, replies, what the case expects): table A's rows, the fix entry, table B's replies and table C's
+    builders. An expected key of the return is compared as a whole value; labels is the list of agents called;
+    fix_has / fix_lacks and build_has / build_lacks are texts the fix or builder prompt holds or does not hold."""
+    L, F0, F1 = LT_LABELS, LT_F0, LT_F1
+    no_fix = [L["pre"], L["build"], L["c0"], L["t0"], L["k0"]]
+    one_fix = no_fix + [L["fix1"], L["c1"], L["t1"]]
+    after = _lt_history(1, [], [], [])
+    lists_f0 = {"fix_has": ["- a.md: F0-SUMMARY fails"], "fix_lacks": ["F1-SUMMARY"]}
+    quiet = {L["c0"]: {"head_sha": "h0", "findings": []}}
+    cases = [
+        ("A1", LT_ARGS, _lt_replies([_lt_rule(0, "not_blocking", "none"), _lt_rule(1, "not_blocking", "none")]),
+         {"labels": no_fix, "rounds": 0, "open_blocking": [], "for_owner": [], "classifier_failed": False,
+          "history": [_lt_history(0, [F0, F1], [], [])]}),
+        ("A2", LT_ARGS, _lt_replies([_lt_rule(0, "blocking", CRITERION), _lt_rule(1, "not_blocking", "none")]),
+         {"labels": one_fix, "rounds": 1, "open_blocking": [], "for_owner": [], "classifier_failed": False,
+          "history": [_lt_history(0, [F0, F1], [{**F0, "bar_item": CRITERION}], []), after], **lists_f0}),
+        ("A3", LT_ARGS, _lt_replies([_lt_rule(0, "owner", CLOSED), _lt_rule(1, "not_blocking", "none")]),
+         {"labels": no_fix, "rounds": 0, "open_blocking": [], "for_owner": [_lt_owner(F0, CLOSED, "R0", 0)],
+          "classifier_failed": False, "history": [_lt_history(0, [F0, F1], [], [_lt_owner(F0, CLOSED, "R0", 0)])]}),
+        ("A4", LT_ARGS, _lt_replies([_lt_rule(0, "not_blocking", CLOSED), _lt_rule(1, "not_blocking", "none")]),
+         {"labels": no_fix, "rounds": 0, "open_blocking": [], "for_owner": [_lt_owner(F0, CLOSED, "R0", 0)],
+          "classifier_failed": False, "history": [_lt_history(0, [F0, F1], [], [_lt_owner(F0, CLOSED, "R0", 0)])]}),
+        ("A5", LT_ARGS, _lt_replies([_lt_rule(0, "blocking", CRITERION), _lt_rule(1, "owner", CLOSED)]),
+         {"labels": one_fix, "rounds": 1, "open_blocking": [], "for_owner": [_lt_owner(F1, CLOSED, "R1", 0)],
+          "classifier_failed": False,
+          "history": [_lt_history(0, [F0, F1], [{**F0, "bar_item": CRITERION}], [_lt_owner(F1, CLOSED, "R1", 0)]),
+                      after], **lists_f0}),
+        # Row 6: the classifier rules on F0 only, so the reviewers' labels decide: F0 (labelled blocking) is fixed, F1
+        # (labelled fix) is not; history[0] holds the row's columns, the final return those after the fix round
+        ("A6", LT_ARGS, _lt_replies([_lt_rule(0, "not_blocking", "none")]),
+         {"labels": one_fix, "rounds": 1, "open_blocking": [], "for_owner": [], "classifier_failed": False,
+          "history": [_lt_history(0, [F0, F1], [F0], [], True), after], **lists_f0}),
+        ("A7", LT_ARGS, _lt_replies([_lt_rule(0, "blocking", "none"), _lt_rule(1, "not_blocking", "none")]),
+         {"labels": one_fix, "rounds": 1, "open_blocking": [], "for_owner": [], "classifier_failed": False,
+          "history": [_lt_history(0, [F0, F1], [{**F0, "bar_item": "none"}], []), after], **lists_f0}),
+        # The fix entry starts from the findings given; round 1's review finds F0 and F1 and rules as row 5
+        ("fix entry", {**LT_ARGS, "fix": {"pr": 7, "branch": "okf-x", "findings": [F0]}},
+         _lt_replies(None, **{L["c1"]: {"head_sha": "h1", "findings": [F0, F1]},
+                              L["k1"]: {"rulings": [_lt_rule(0, "blocking", CRITERION), _lt_rule(1, "owner", CLOSED)]}}),
+         {"labels": [L["fix1"], L["c1"], L["t1"], L["k1"], L["fix2"], L["c2"], L["t2"]], "rounds": 2,
+          "open_blocking": [], "for_owner": [_lt_owner(F1, CLOSED, "R1", 1)], "classifier_failed": False,
+          "history": [_lt_history(1, [F0, F1], [{**F0, "bar_item": CRITERION}], [_lt_owner(F1, CLOSED, "R1", 1)]),
+                      _lt_history(2, [], [], [])]}),
+        ("C fix round", LT_ARGS, _lt_replies([_lt_rule(0, "blocking", CRITERION), _lt_rule(1, "not_blocking", "none")]),
+         {"labels": one_fix, "fix_has": ["git switch --detach origin/okf-x", "git push origin HEAD:okf-x",
+                                         "never create a local branch and never check one out"],
+          "fix_lacks": ["git checkout okf-x"]}),
+        ("C resumed builder", {**LT_ARGS, "continueBranch": "okf-x"}, _lt_replies([], **quiet),
+         {"labels": no_fix[:4], "build_has": ["git switch --detach okf-x", "git push origin HEAD:refs/heads/okf-x"],
+          "build_lacks": ["git checkout okf-x"]}),
+        ("C fresh builder", LT_ARGS, _lt_replies([], **quiet),
+         {"labels": no_fix[:4], "build_has": ["git fetch origin; git checkout -b okf-t-1 origin/main). Implement",
+                                              "Commit, push, and open a DRAFT PR to main with gh (gh auth switch"],
+          "build_lacks": ["--detach", "HEAD:"]}),
+    ]
+    rebase = {**LT_ARGS, "rebase": {"pr": 7, "reviewed_sha": "r0", "files": ["a.md"]}}
+    on_main = ["knowledge/base/systems/index.md"]
+    for name, reply, sha in (
+            ("B1", {"head_sha": "h", "changed_files": ["a.md", *on_main], "only_conflicting": True, "findings": [],
+                    "already_on_main": on_main}, "h"),
+            ("B2", {"head_sha": "h", "changed_files": ["a.md", "c.md"], "only_conflicting": False,
+                    "findings": ["c.md: a line altered"], "already_on_main": []}, None),
+            ("B3", {"head_sha": "h", "changed_files": ["a.md", "x.md"], "only_conflicting": True,
+                    "findings": ["x.md: a line added"], "already_on_main": []}, None),
+            ("B4", None, None)):
+        cases.append((name, rebase, {"rebase:okf-t": reply} if reply else {},
+                      {"labels": ["rebase:okf-t"], "rebase": reply, "reviewed_sha": sha}))
+    return cases
+
+
+def _lt_run(script: Path, tmp: Path) -> tuple[list[str], list[dict]]:
+    """Every case run on script with node: the names of the cases that differ from the tables, each with why, and the
+    recorded calls of each case."""
+    cases = _lt_cases()
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "harness.js").write_text(LAYER_HARNESS, encoding="utf-8")
+    (tmp / "cases.json").write_text(json.dumps([{"args": a, "replies": r} for _, a, r, _ in cases]), encoding="utf-8")
+    out = json.loads(run("node", tmp / "harness.js", script, tmp / "cases.json"))
+    failed, calls = [], []
+    for (name, _, _, want), got in zip(cases, out):
+        calls.append(got["calls"])
+        if got["error"]:
+            failed.append(f"{name}: the script threw {got['error'].splitlines()[0]}")
+            continue
+        result = got["result"] or {}
+        bad = [f"{k} is {json.dumps(result[k])}" if k in result else f"no key {k}" for k, v in want.items()
+               if k not in ("labels", "fix_has", "fix_lacks", "build_has", "build_lacks") and result.get(k, ...) != v]
+        labels = [c["label"] for c in got["calls"]]
+        if labels != want["labels"]:
+            bad.append(f"labels {labels}")
+        for role, label in (("fix", LT_LABELS["fix1"]), ("build", LT_LABELS["build"])):
+            prompt = next((c["prompt"] for c in got["calls"] if c["label"] == label), "")
+            bad += [f"{role} prompt lacks {t!r}" for t in want.get(f"{role}_has", []) if t not in prompt]
+            bad += [f"{role} prompt holds {t!r}" for t in want.get(f"{role}_lacks", []) if t in prompt]
+        if bad:
+            failed.append(f"{name}: " + "; ".join(bad))
+    return failed, calls
+
+
+# Bugs planted in the script, each of which the cases must catch: (what, text in the script, replacement, cases red)
+LT_PLANTS = (
+    ("a ruling with outcome owner treated as blocking", "if (r.outcome === 'blocking') return 'blocking'",
+     "if (r.outcome === 'blocking' || r.outcome === 'owner') return 'blocking'", {"A3", "A5"}),
+    ("the bar_item test removed",
+     "if (r.outcome === 'not_blocking' && NONE.includes(String(r.bar_item ?? '').trim().toLowerCase()))",
+     "if (r.outcome === 'not_blocking')", {"A4"}),
+    ("git checkout of the branch restored in the fix prompt", "git switch --detach origin/${build.branch}",
+     "git checkout ${build.branch}", {"C fix round"}),
+)
+
+# A JavaScript object literal: once its strings are removed, only braces, brackets, colons, commas, numbers,
+# true/false/null and keys followed by a colon are left
+META_RE = re.compile(r"export const meta = (\{.*?\n\})\n", re.S)
+JS_STRING = re.compile(r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*\"""")
+NOT_LITERAL = re.compile(r"[^\s{}\[\]:,\w.+\-]|\b(?!(?:true|false|null)\b)[A-Za-z_$][\w$]*\b(?!\s*:)")
+
+
+def _layer_ticket(tmp: Path) -> None:
+    """okf-layer-ticket.js under node with stubbed agents: tables A, B and C of okf-u00 and three planted bugs."""
+    src = text(LAYER_TICKET)
+    m = META_RE.match(src)
+    expect(m, f"{LAYER_TICKET} does not start with export const meta = {{...}}")
+    left = NOT_LITERAL.findall(JS_STRING.sub("0", m.group(1)))
+    expect(not left, f"{LAYER_TICKET}: meta is not a pure literal (holds {left[:5]})")
+    failed, calls = _lt_run(ROOT / LAYER_TICKET, tmp / "layer-ticket")
+    expect(not failed, f"{LAYER_TICKET} under stubbed agents differs from okf-u00's tables: " + " | ".join(failed))
+    names = [c[0] for c in _lt_cases()]
+    rebase = calls[names.index("B1")][0]
+    required = (rebase["schema"] or {}).get("required", [])
+    expect("already_on_main" in required, f"the REBASE schema does not require already_on_main: {required}")
+    expect("already_on_main" in rebase["prompt"], "the rebase prompt does not name already_on_main")
+    classify = next(c["prompt"] for c in calls[names.index("A1")] if c["label"] == LT_LABELS["k0"])
+    words = ("outcome blocking", "not_blocking", "owner", 'bar_item "none"')
+    expect(all(w in classify for w in words), f"the classifier's prompt does not name each of {words}")
+    print(f"{LAYER_TICKET} under node: meta a pure literal; {len(names)} stubbed runs match tables A, B and C;"
+          " the REBASE schema requires already_on_main; the classifier's prompt names the three outcomes and \"none\"")
+    for what, old, new, red in LT_PLANTS:
+        expect(src.count(old) == 1, f"{LAYER_TICKET} holds {old!r} {src.count(old)} times, not once, to plant {what}")
+        planted = tmp / "layer-ticket" / "planted.js"
+        planted.write_text(src.replace(old, new), encoding="utf-8")
+        got = {f.split(":")[0] for f in _lt_run(planted, tmp / "layer-ticket")[0]}
+        expect(red <= got, f"planted {what}: cases {sorted(red - got)} stay green")
+        print(f"planted {what}: {', '.join(sorted(got))} red")
 
 
 def obsidian_setup(tmp: Path) -> None:
