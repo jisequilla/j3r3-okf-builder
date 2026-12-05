@@ -1380,7 +1380,7 @@ def _layer_ticket(tmp: Path) -> None:
     expect("already_on_main" in required, f"the REBASE schema does not require already_on_main: {required}")
     expect("already_on_main" in rebase["prompt"], "the rebase prompt does not name already_on_main")
     classify = next(c["prompt"] for c in calls[names.index("A1")] if c["label"] == LT_LABELS["k0"])
-    words = ("outcome blocking", "not_blocking", "owner", 'bar_item "none"')
+    words = ("outcome blocking when", "owner when", "not_blocking otherwise", 'a not_blocking ruling quotes bar_item "none"')
     expect(all(w in classify for w in words), f"the classifier's prompt does not name each of {words}")
     print(f"{LAYER_TICKET} under node: meta a pure literal; {len(names)} stubbed runs match tables A, B and C;"
           " the REBASE schema requires already_on_main; the classifier's prompt names the three outcomes and \"none\"")
