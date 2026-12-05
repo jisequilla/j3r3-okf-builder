@@ -978,6 +978,10 @@ def live_capture(tmp: Path) -> None:
     print(f"{source} names no transcription tool and no cadence; the check fails on 'Granola' and 'every 3 minutes' "
           "planted")
 
+    agent_md = ROOT / PLUGIN / "agents" / "knowledge-architect.md"
+    agent = export_m365.read_agent(agent_md)
+    expect(LIVE in agent["claude_skills"], f"{LIVE} is not in the Claude agent's skills: {agent['claude_skills']}")
+
     config = json.loads(text(Path("build/m365-agent.json")))
     apkg = ROOT / "dist" / "m365" / "agent-package"
     found = _live_in_m365_agent(config, apkg)
@@ -985,7 +989,7 @@ def live_capture(tmp: Path) -> None:
     planted = dict(config, agent_skills=[LIVE if s == "okf-ask" else s for s in config["agent_skills"]])
     planted_path = tmp / "m365-agent-live.json"
     planted_path.write_text(json.dumps(planted), encoding="utf-8")
-    export_m365.read_agent(ROOT / PLUGIN / "agents" / "knowledge-architect.md", planted_path)
+    export_m365.read_agent(agent_md, planted_path)
     expect(_live_in_m365_agent(json.loads(planted_path.read_text(encoding="utf-8")), apkg),
            f"the check misses {LIVE} put in place of okf-ask in a copy of build/m365-agent.json")
     package = tmp / "agent-package-live"
@@ -994,9 +998,6 @@ def live_capture(tmp: Path) -> None:
     print(f"{LIVE} is not among the M365 agent's skills; the check fails on it in place of okf-ask in a copy of the "
           "config, which read_agent accepts, and on a planted package copy")
 
-    agent_md = ROOT / PLUGIN / "agents" / "knowledge-architect.md"
-    agent = export_m365.read_agent(agent_md)
-    expect(LIVE in agent["claude_skills"], f"{LIVE} is not in the Claude agent's skills: {agent['claude_skills']}")
     instructions = json.loads(text(Path("dist/m365/agent-package/declarativeAgent.json")))["instructions"]
     expect(LIVE not in instructions, f"the M365 agent's instructions name {LIVE}")
     row = f"| An event is in progress | `{LIVE}` | Confirm what you understood, batch by batch. |\n"
