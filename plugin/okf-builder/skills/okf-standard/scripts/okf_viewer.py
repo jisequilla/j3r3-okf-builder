@@ -28,8 +28,8 @@ Usage:
 - supersedes, superseded_by and tags are always lists of text: [] when the key is absent or blank, one entry for a
   scalar, every entry of a list with its blank and null entries dropped. owner is text when written as a scalar and
   a list of text when written as a list; an owner written as a mapping is text, that mapping as JSON. The built-in
-  profile types these keys as one path and one string, so lint may flag a list (PROFILE_FIELD_TYPE); the viewer
-  still shows each entry. A mapping or list inside a list is written as JSON, never as a Python repr.
+  profile types supersedes and superseded_by as one path each and owner as one string, so lint may flag a list of
+  them (PROFILE_FIELD_TYPE); the viewer still shows each entry. A mapping or list inside a list is written as JSON, never as a Python repr.
 - bundle is the title of the bundle's project.md, read as any concept's title is (aliases resolved); the bundle
   root's directory name when project.md is not one of the concepts (missing, with no frontmatter or one that cannot
   be parsed; .okfignore never leaves it out) or its title is no text (missing, blank, a number, a list).
