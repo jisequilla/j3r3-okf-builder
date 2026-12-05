@@ -1623,6 +1623,18 @@ def graph_bundle(bundle: Path, concepts: list[dict], tmp: Path) -> None:
     print(f"{bundle}: the graph function under node matches the rules: " + "; ".join(counts))
 
 
+VIEWER_DOCTYPE, VIEWER_CHARSET = "<!DOCTYPE html>", '<meta charset="utf-8">'
+
+
+def viewer_head(template: Path) -> None:
+    """The template's first line is <!DOCTYPE html> (standards mode) and <meta charset="utf-8"> lies within its first
+    1,024 bytes, where a browser looks for the charset, so a page served as a plain file reads as UTF-8."""
+    raw = template.read_bytes()
+    expect(raw.split(b"\n", 1)[0].rstrip(b"\r") == VIEWER_DOCTYPE.encode(),
+           f"{template}: the first line is not {VIEWER_DOCTYPE}")
+    expect(VIEWER_CHARSET.encode() in raw[:1024], f"{template}: {VIEWER_CHARSET} is not within the first 1,024 bytes")
+
+
 def viewer(tmp: Path) -> None:
     """okf_viewer.py builds the page of this repository's knowledge/ and of the example bundle, its template byte for byte,
     one concept per file lint reads, the Conflict Log among them, each bundle named by its project's title, supersedes and superseded_by lists of text
@@ -1633,7 +1645,9 @@ def viewer(tmp: Path) -> None:
     each concept carries tags, a list of text; the page's Graph view takes its nodes, edges, legend and tags from one
     function of the template, run with node (the step fails when node is not on PATH) on a synthetic list covering each
     rule, on that list with no tag (its tags []) and on both bundles' concepts.json, against the rules computed here,
-    and each of two planted bugs turns it red; neither okf-review's SKILL.md nor okf_viewer.py holds '~~'"""
+    and each of two planted bugs turns it red; neither okf-review's SKILL.md nor okf_viewer.py holds '~~'; the template's
+    first line is <!DOCTYPE html> and <meta charset="utf-8"> lies within its first 1,024 bytes, a copy without either
+    failing the check"""
     import zipfile
 
     expect(shutil.which("node"), "node is not on PATH: the viewer step runs the Knowledge Viewer's graph function "
@@ -1645,6 +1659,20 @@ def viewer(tmp: Path) -> None:
 
     head = run("git", "rev-parse", "HEAD").strip()
     template = ROOT / REF / "viewer" / "index.html"
+    viewer_head(template)
+    page = template.read_text(encoding="utf-8")
+    for name, line in (("doctype", VIEWER_DOCTYPE), ("charset", VIEWER_CHARSET)):
+        expect(page.count(line + "\n") == 1, f"the template does not hold {line!r} once")
+        planted_head = tmp / "viewer-head" / f"without-{name}.html"
+        planted_head.parent.mkdir(parents=True, exist_ok=True)
+        planted_head.write_text(page.replace(line + "\n", "", 1), encoding="utf-8")
+        try:
+            viewer_head(planted_head)
+        except Fail:
+            pass
+        else:
+            raise Fail(f"viewer_head passes on a copy of the template without {line}")
+    print(f"the template opens with {VIEWER_DOCTYPE} and {VIEWER_CHARSET}; the check fails on a copy without either")
     for bundle, name, conflict_logs in ((Path("knowledge"), "OKF Builder", ["/conflict-log.md"]),
                                         (EX, "Demo Payments", [])):
         out = tmp / "viewer" / bundle.as_posix().replace("/", "-")
