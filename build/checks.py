@@ -1452,6 +1452,8 @@ GRAPH_PLANTS = (
      "    return n.title;\n"),
     ("hub ties broken by localeCompare, not by id in code-unit order", "(a.id < b.id ? -1 : a.id > b.id ? 1 : 0)",
      "a.id.localeCompare(b.id)"),
+    ("an identifier taken from a title with no colon after it", "/^([A-Z]+-[0-9]+):/", "/^([A-Z]+-[0-9]+)/"),
+    ("an identifier taken from a title starting with lowercase letters", "/^([A-Z]+-[0-9]+):/", "/^([A-Za-z]+-[0-9]+):/"),
 )
 GRAPH_HUBS, GRAPH_LABEL = 14, 30
 GRAPH_IDENT_RE = re.compile(r"([A-Z]+-[0-9]+):")
@@ -1567,6 +1569,8 @@ GRAPH_SYNTHETIC = [
     _gc("/base/u.md", "Term", "\U0001F642" * 30),
     _gc("/base/terms/a-file-name-of-more-than-thirty-characters.md", "Term", ""),
     _gc("/base/v.md", "Term", "ABCDEFGHIJKLMNOPQRSTUVWXYZABCD-1: an identifier of 32 characters"),
+    _gc("/base/w.md", "Term", "ADR-0017 no colon here"),
+    _gc("/base/x.md", "Term", "adr-0018: lowercase"),
     _gc("/base/h.md", "Term", "Eta", links=["/base/i.md"], sup=["/base/i.md"]),
     _gc("/base/i.md", "Term", "Iota", sup_by=["/base/h.md"], status="deprecated"),
     _gc("/base/n.md", None, None, links=["/base/a.md"]),
@@ -1575,7 +1579,7 @@ GRAPH_SYNTHETIC = [
 ]
 _GBASE = ["/base/a.md", "/base/b.md", "/base/c.md", "/base/d.md", "/base/e.md", "/base/f.md", "/base/g.md", "/base/h.md",
           "/base/i.md", "/base/n.md", "/base/s.md", "/base/terms/a.md",
-          "/base/terms/a-file-name-of-more-than-thirty-characters.md", "/base/u.md", "/base/v.md", "/base/Z.md", "/project.md"]
+          "/base/terms/a-file-name-of-more-than-thirty-characters.md", "/base/u.md", "/base/v.md", "/base/w.md", "/base/x.md", "/base/Z.md", "/project.md"]
 _GEDGES = [("/base/a.md", "/base/b.md", "link"), ("/base/b.md", "/base/a.md", "link"),
            ("/base/c.md", "/base/d.md", "supersedes"), ("/base/f.md", "/base/e.md", "supersedes"),
            ("/base/h.md", "/base/i.md", "link"), ("/base/h.md", "/base/i.md", "supersedes"),
@@ -1600,6 +1604,7 @@ GRAPH_ATTRS = {
     "/base/u.md": (0, "\U0001F642" * 30, False), "/base/a.md": (4, "Alpha", True), "/base/b.md": (2, "Beta", True),
     "/base/terms/a-file-name-of-more-than-thirty-characters.md": (0, "a-file-name-of-more-than-thir…", False),
     "/base/v.md": (0, "ABCDEFGHIJKLMNOPQRSTUVWXYZABC…", False),
+    "/base/w.md": (0, "ADR-0017 no colon here", False), "/base/x.md": (0, "adr-0018: lowercase", False),
     "/base/d.md": (1, "Delta", True), "/base/e.md": (1, "Epsilon", True), "/base/h.md": (2, "Eta", True),
     "/base/i.md": (2, "Iota", True), "/project.md": (1, "Project", True),
 }
@@ -1648,7 +1653,7 @@ def graph_check(tmp: Path) -> None:
                f"synthetic, {name}: the rules give {want['nodes']} {want['edges']}")
     got = _graph_compare("synthetic", code, GRAPH_SYNTHETIC, states, tmp / "graph")
     expect(got[0]["legend"] == [{"type": "Decision", "count": 5, "hidden": False}, {"type": "Project", "count": 1, "hidden": False},
-                                {"type": "Term", "count": 9, "hidden": False}, {"type": "Untyped", "count": 2, "hidden": False}]
+                                {"type": "Term", "count": 11, "hidden": False}, {"type": "Untyped", "count": 2, "hidden": False}]
            and got[0]["tags"] == ["<i>t</i>", "x", "y"] and got[2]["legend"][0]["hidden"] is True,
            f"synthetic: the legend or tags are {got[0]['legend']} {got[0]['tags']}")
     print(f"synthetic list: the graph function under node gives the table's nodes and edges in {len(states)} states")
@@ -1743,7 +1748,8 @@ def viewer(tmp: Path) -> None:
     and each of two planted bugs turns it red; each node's degree, label and hub (okf-1lj.19), computed here by the same
     rules, equal the function's as whole values in every state, the synthetic list giving table A's values written out,
     never a hub of degree 0 nor a label over 30 characters, hub ties broken by id in code-unit order on a list of
-    sixteen nodes of degree 2, a planted bug of each turning it red; neither okf-review's
+    sixteen nodes of degree 2, an identifier label only from a title starting with capital letters whose identifier
+    ends in a colon, a planted bug of each turning it red; neither okf-review's
     SKILL.md nor okf_viewer.py holds '~~'; the template's first line is <!DOCTYPE html> and <meta charset="utf-8"> lies
     within its first 1,024 bytes, a copy without either failing the check; no element's id equals a view's hash name, a
     copy with id="graph" failing the check"""
