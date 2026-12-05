@@ -1024,7 +1024,8 @@ def check_material(doc: Doc, fm: dict, bundle: Path, rep: Report, nested: list[s
     """FRAGMENT_MATERIAL_CHANGED (error, okf-profile): a well-formed material item (a text path, a 64-hex sha256) of a
     Knowledge Fragment whose file, in the bundle, hashes to another SHA-256. The path is a bundle path or relative to the
     bundle root, never to the fragment's directory; a file .okfignore excludes is still hashed. An absent file, a path
-    that leaves the bundle (.., a symbolic link out of it) or enters a nested bundle is never read: a notice."""
+    that leaves the bundle (.., a symbolic link out of it) or enters a nested bundle is never read: a notice. A file in
+    the bundle that cannot be read (PermissionError, another OSError) is a notice that names the reason."""
     root = bundle.resolve()
     for x in as_list(fm.get("material")):
         if not isinstance(x, dict):
@@ -1049,13 +1050,19 @@ def check_material(doc: Doc, fm: dict, bundle: Path, rep: Report, nested: list[s
                                "read: its sha256 is not checked")
             continue
         try:
-            have = _sha256(target) if target.is_file() else None
+            present = target.is_file()
         except (ValueError, OSError):
-            have = None
-        if have is None:
+            present = False
+        if not present:  # absent, a directory, or a symbolic-link loop (resolve() no longer raises on one)
             near = _beside_fragment(doc, root, path)
             rep.notices.append(absent + (f"; paths are relative to the bundle root: did you mean {near}?" if near
                                          else ""))
+            continue
+        try:
+            have = _sha256(target)
+        except (ValueError, OSError) as e:
+            reason = getattr(e, "strerror", None) or type(e).__name__
+            rep.notices.append(f"{doc.rel}: material {path} could not be read: {reason}; its sha256 is not checked")
             continue
         if have != want.lower():
             rep.add("ERROR", "FRAGMENT_MATERIAL_CHANGED", doc.rel,
@@ -4647,17 +4654,63 @@ def test_a_material_path_the_system_rejects_is_the_absent_notice_and_never_read(
         f"{_FRAGMENT}: material a\0b.txt is not in the bundle: its sha256 is not checked"]
 
 
-def test_a_material_file_that_cannot_be_read_is_the_absent_notice(tmp_path, monkeypatch):
+def test_a_material_file_that_cannot_be_read_is_a_notice_that_names_the_reason(tmp_path, monkeypatch, capsys):
+    import okf_lint
+
+    def raising(err):
+        def read(p):
+            raise err(p)
+        return read
+
+    cases = {
+        "denied": (lambda p: PermissionError(13, "Permission denied", str(p)), "Permission denied"),
+        "io": (lambda p: OSError(5, "Input/output error", str(p)), "Input/output error"),
+        "bare": (lambda p: OSError(), "OSError"),
+        "empty": (lambda p: OSError(5, ""), "OSError"),
+    }
+    for name, (err, reason) in cases.items():
+        k = _material_bundle(tmp_path / name)
+        monkeypatch.setattr(okf_lint, "_sha256", raising(err))
+        rep = lint(k)[0]
+        assert rep.items == [] and rep.errors == [], name
+        assert [n for n in rep.notices if n.startswith(_FRAGMENT)] == [
+            f"{_FRAGMENT}: material {_MATERIAL_REL} could not be read: {reason}; its sha256 is not checked"], name
+        assert main([str(k), "--strict"]) == 0, name
+        capsys.readouterr()
+
+
+def test_an_unreadable_material_file_with_a_namesake_beside_the_fragment_has_no_did_you_mean(tmp_path, monkeypatch):
     import okf_lint
 
     def denied(p):
         raise PermissionError(13, "Permission denied", str(p))
 
-    k = _material_bundle(tmp_path)
+    name = _MATERIAL_REL.split("/")[-1]
+    k = _material_bundle(tmp_path, f"material:\n  - {{ path: {name}, sha256: \"{_MATERIAL_SHA}\" }}\n")
+    (k / name).write_text(_MATERIAL_TEXT, encoding="utf-8")
     monkeypatch.setattr(okf_lint, "_sha256", denied)
     rep = lint(k)[0]
-    assert rep.items == [] and [n for n in rep.notices if n.startswith(_FRAGMENT)] == [
-        f"{_FRAGMENT}: material {_MATERIAL_REL} is not in the bundle: its sha256 is not checked"]
+    m = [n for n in rep.notices if n.startswith(_FRAGMENT)]
+    assert rep.items == [] and m == [
+        f"{_FRAGMENT}: material {name} could not be read: Permission denied; its sha256 is not checked"]
+    assert "did you mean" not in m[0]
+
+
+def test_a_material_path_that_is_a_directory_or_a_link_loop_is_the_absent_notice_and_never_read(tmp_path, monkeypatch):
+    import okf_lint
+
+    fields = ("material:\n"
+              f"  - {{ path: base, sha256: \"{_MATERIAL_SHA}\" }}\n"
+              f"  - {{ path: base/.loop.txt, sha256: \"{_MATERIAL_SHA}\" }}\n")
+    k = _material_bundle(tmp_path, fields)
+    (k / "base" / ".loop.txt").symlink_to(k / "base" / ".loop.txt")
+    hashed = []
+    monkeypatch.setattr(okf_lint, "_sha256", lambda p: hashed.append(p) or "f" * 64)
+    rep = lint(k)[0]
+    assert rep.items == [] and hashed == []
+    assert [n for n in rep.notices if n.startswith(_FRAGMENT)] == [
+        f"{_FRAGMENT}: material base is not in the bundle: its sha256 is not checked",
+        f"{_FRAGMENT}: material base/.loop.txt is not in the bundle: its sha256 is not checked"]
 
 
 def test_a_single_map_under_material_is_a_one_item_list_hashed_and_checked(tmp_path):
