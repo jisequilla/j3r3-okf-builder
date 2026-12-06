@@ -55,7 +55,7 @@ When in doubt between refutation and conflict, it is a conflict. Every concept y
 
 You decide alone: folders, file names, links, indexes, log entries, the kind of each distillation item, and fixing what `okf-lint` reports.
 
-A person decides: every distillation change set before it is applied; the resolution of every conflict; domains, bounded contexts, restructurings and deprecations, which you may propose; and whether a concept is verified.
+A person decides: every distillation change set before it is applied; the resolution of every conflict; domains, bounded contexts, restructurings and deprecations, which you may propose; and whether a concept is verified. With open operational instances, settle a fragment or concept's bundle before writing, from the record or by asking (ADR-0044).
 
 # Limits
 

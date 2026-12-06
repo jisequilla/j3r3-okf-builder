@@ -1022,10 +1022,13 @@ def live_capture(tmp: Path) -> None:
     expect(LIVE not in instructions, f"the M365 agent's instructions name {LIVE}")
     row = f"| An event is in progress | `{LIVE}` | Confirm what you understood, batch by batch. |\n"
     expect(len(row) < 150, f"the planted row has {len(row)} characters")
+    # The planted row takes the place of okf-ask's, so the copy does not grow past the 8,000 characters the agent nears
+    source_md = agent_md.read_text(encoding="utf-8")
+    ask_row = next((ln + "\n" for ln in source_md.splitlines() if ln.startswith("| A question about the project | `okf-ask` |")), "")
+    expect(len(ask_row) >= len(row), f"no Routines row of okf-ask at least {len(row)} characters long to plant in place of")
     planted_md = tmp / "knowledge-architect-live.md"
-    planted_md.write_text(agent_md.read_text(encoding="utf-8").replace("| After any change |", row + "| After any change |", 1),
-                          encoding="utf-8")
-    expect(row in planted_md.read_text(encoding="utf-8"), "no Routines row to plant before")
+    planted_md.write_text(source_md.replace(ask_row, row, 1), encoding="utf-8")
+    expect(row in planted_md.read_text(encoding="utf-8"), "no Routines row to plant in place of")
     saved = export_m365.AGENT_SRC
     export_m365.AGENT_SRC = planted_md
     try:
@@ -1038,7 +1041,7 @@ def live_capture(tmp: Path) -> None:
     expect(LIVE in exported["instructions"],
            f"the check misses a Routines row naming {LIVE} planted in the agent, which the export accepts")
     print(f"{LIVE} is in the Claude agent's skills and not in the M365 agent's instructions; the check fails on a "
-          f"{len(row)}-character Routines row naming it, which the export accepts")
+          f"{len(row)}-character Routines row naming it in place of okf-ask's, which the export accepts")
 
     distills = {"source": PLUGIN / "skills" / "okf-distill" / "SKILL.md",
                 "Copilot pack": Path("dist/copilot/.github/skills/okf-distill/SKILL.md"),
@@ -1109,6 +1112,83 @@ def metric_routing(tmp: Path) -> None:
     missed = [name for name, (d, c) in plants.items() if not _metric_wrong(d, c)]
     expect(not missed, f"the metric check misses: {missed}")
     print(f"the metric check fails on {', '.join(plants)}")
+
+
+# The sentences each skill holds word for word, each once, settling a fragment's bundle (ADR-0044 decisions 1 to 6)
+DESTINATION_FIXED = {
+    "okf-fragment": (
+        "Settle the destination before writing (ADR-0044): when the bundle declares operational kinds and holds an open "
+        "instance, the fragment goes to the instance the record names by its id or its title, and say so before writing; "
+        "when the record names none, ask the person, with the domain bundle and each open instance as the choices.",
+        "A record about both a unit of work and how such work is done is one fragment, in the instance: what lasts "
+        "reaches the domain bundle when the instance closes.",
+        "A closed instance is never a destination: a record about one goes to the domain bundle and may link the "
+        "instance."),
+    "okf-distill": (
+        "List the pending fragments by bundle, those of the domain bundle and those of each open instance, and distill "
+        "each into the bundle that holds it.",),
+    "okf-capture": (
+        "Settle the destination as okf-fragment step 1 does (ADR-0044), from what the person asks or by asking, before "
+        "writing.",),
+}
+# What okf-fragment step 1 reads the open instances from: one line naming each
+DESTINATION_READ = ("okf_lint.py", "--json", "`instances`", "`state`", "`closed`")
+DESTINATION_ADR = "ADR-0044"
+
+
+def _destination_wrong(skills: dict[str, str]) -> list[str]:
+    """What the three skills lack: each fixed sentence once, and a line of okf-fragment's step 1 naming every word of
+    DESTINATION_READ."""
+    wrong = [f"{skill} holds {s[:40]!r}… {skills[skill].count(s)} times, not once"
+             for skill, fixed in DESTINATION_FIXED.items() for s in fixed if skills[skill].count(s) != 1]
+    step1 = re.search(r"^1\. \*\*Find the bundle\*\*.*?(?=^2\. )", skills["okf-fragment"], re.S | re.M)
+    if not step1 or not any(all(w in ln for w in DESTINATION_READ) for ln in step1.group(0).splitlines()):
+        wrong.append(f"okf-fragment step 1 has no line naming {', '.join(DESTINATION_READ)}")
+    return wrong
+
+
+def fragment_destination(tmp: Path) -> None:
+    """okf-fragment, okf-distill and okf-capture settle a fragment's bundle (ADR-0044): their five fixed sentences once
+    each in the source, the Copilot pack, the Cowork package and the agent package, okf-fragment step 1 reading the
+    open instances from okf_lint.py --json's instances and state, and the agent naming ADR-0044 in its source and its
+    M365 instructions; each check failing on its planted bug (reads the m365 and copilot steps' output)"""
+    places = {"source": PLUGIN / "skills",
+              "Copilot pack": Path("dist/copilot/.github/skills"),
+              "Cowork package": M365,
+              "agent package": Path("dist/m365/agent-package/skills")}
+    for where, root in places.items():
+        wrong = _destination_wrong({skill: text(root / skill / "SKILL.md") for skill in DESTINATION_FIXED})
+        expect(not wrong, f"in the {where}: {'; '.join(wrong)}")
+    n = sum(len(f) for f in DESTINATION_FIXED.values())
+    print(f"the {n} destination sentences occur once each, and okf-fragment step 1 reads `instances` and `state` from "
+          f"okf_lint.py --json, in the {', '.join(places)}")
+
+    source = {skill: text(places["source"] / skill / "SKILL.md") for skill in DESTINATION_FIXED}
+    plants = {}
+    for skill, fixed in DESTINATION_FIXED.items():
+        for i, s in enumerate(fixed, 1):
+            plants[f"{skill} sentence {i} removed"] = dict(source, **{skill: source[skill].replace(s, "", 1)})
+            reworded = s.replace(" ", "  ", 1)
+            plants[f"{skill} sentence {i} reworded"] = dict(source, **{skill: source[skill].replace(s, reworded, 1)})
+    for w in ("`instances`", "`state`"):
+        plants[f"{w} dropped from okf-fragment step 1"] = dict(
+            source, **{"okf-fragment": source["okf-fragment"].replace(w, w.strip("`"))})
+    missed = [name for name, skills in plants.items() if not _destination_wrong(skills)]
+    expect(not missed, f"the destination check misses: {missed}")
+    print(f"the destination check fails on each of the {n} sentences removed and reworded, and on `instances` and "
+          "`state` dropped from okf-fragment step 1")
+
+    sys.path.insert(0, str(ROOT / "build"))
+    import export_m365
+
+    agent = export_m365.read_agent(ROOT / PLUGIN / "agents" / "knowledge-architect.md")["instructions"]
+    instructions = json.loads(text(Path("dist/m365/agent-package/declarativeAgent.json")))["instructions"]
+    missing = [where for where, body in (("source", agent), ("M365 instructions", instructions))
+               if DESTINATION_ADR not in body]
+    expect(not missing, f"the agent does not name {DESTINATION_ADR} in its {', '.join(missing)}")
+    expect(len(agent) <= 8000 and len(instructions) <= 8000, "the agent is over 8000 characters")
+    print(f"the agent names {DESTINATION_ADR} in its source ({len(agent)} characters) and its M365 instructions "
+          f"({len(instructions)} characters), both within 8000")
 
 
 def bundles(tmp: Path) -> None:
@@ -2464,7 +2544,7 @@ def closing(tmp: Path) -> None:
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture,
-         "metric-routing": metric_routing,
+         "metric-routing": metric_routing, "fragment-destination": fragment_destination,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
          "closing": closing}
