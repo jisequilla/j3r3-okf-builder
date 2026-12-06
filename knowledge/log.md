@@ -1,5 +1,10 @@
 # Bundle history
 
+## 2026-12-06
+* **Verification**: [okf-builder plugin](/base/systems/plugin-okf-builder.md) and [Knowledge architect](/base/roles/knowledge-architect.md) verified by human:jisequilla at `generated.at` 2026-12-06T02:08:38Z, in answer to structured questions (SDR-0022), each staying `status: stable`; the questions and the answers kept in [2026-12-06 · Verification of the okf-builder plugin and the knowledge architect after ADR-0044's skills, in structured questions](/fragments/2026-12-06-verification-okf-w4m.md).
+* **Creation**: [2026-12-06 · Verification of the okf-builder plugin and the knowledge architect after ADR-0044's skills, in structured questions](/fragments/2026-12-06-verification-okf-w4m.md): the structured questions and the owner's answers, each confirmed.
+* **Update**: [okf-builder plugin](/base/systems/plugin-okf-builder.md) says how `okf-fragment`, `okf-distill` and `okf-capture` settle a record's bundle when open operational instances exist, and [Knowledge architect](/base/roles/knowledge-architect.md) who decides it, as pull request #184 built [ADR-0044](/base/decisions/architecture/ADR-0044-fragment-destination.md) (okf-w4m).
+
 ## 2026-12-05
 * **Verification**: [ADR-0044: A fragment's bundle is settled before it is written, from the record or by asking, when open operational instances exist; a record about both lives in the instance, okf-distill lists the pending fragments by bundle, and a closed instance is never a destination](/base/decisions/architecture/ADR-0044-fragment-destination.md) verified by human:jisequilla at `generated.at` 2026-12-05T22:41:43Z, in answer to a structured question (SDR-0022), now `status: stable`; the question and the answer kept in [2026-12-05 · Verification of ADR-0044 in a structured question](/fragments/2026-12-05-verification-adr-0044.md).
 * **Creation**: [2026-12-05 · Verification of ADR-0044 in a structured question](/fragments/2026-12-05-verification-adr-0044.md): the structured question and the owner's answer, confirmed.

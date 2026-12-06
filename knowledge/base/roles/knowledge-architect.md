@@ -4,8 +4,8 @@ title: Knowledge architect
 description: How okf-builder serves the KDD knowledge architect role, which the KDD bundle defines; this concept fixes the skills its agent carries, what it hands to a person and its fragment contract with the functional architect.
 tags: [role, knowledge-architect, agents, kdd]
 status: stable
-generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-30T23:26:41Z }
-verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:23Z }, { by: human:jisequilla, at: 2026-11-14T17:35:30Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }, { by: human:jisequilla, at: 2026-11-30T23:27:28Z }]
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-06T02:08:38Z }
+verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:23Z }, { by: human:jisequilla, at: 2026-11-14T17:35:30Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }, { by: human:jisequilla, at: 2026-11-30T23:27:28Z }, { by: human:jisequilla, at: 2026-12-06T02:09:41Z }]
 sources:
   - { id: kdd-role, resource: "https://github.com/jisequilla/kdd-knowledge/blob/929515c/knowledge/base/roles/arquitecto-del-conocimiento.md", title: "KDD bundle: knowledge architect role profile v1.3, human-verified" }
   - { id: kdd-agent, resource: "https://github.com/jisequilla/kdd-knowledge/blob/929515c/knowledge/base/agents/agente-arquitecto-del-conocimiento.md", title: "KDD bundle: knowledge architect agent definition, ten skills" }
@@ -16,6 +16,7 @@ sources:
   - { id: adr-0017, resource: /base/decisions/architecture/ADR-0017-agent-skills-per-platform.md }
   - { id: adr-0024, resource: /base/decisions/standard/SDR-0017-fragment-capture-field-backfill.md }
   - { id: adr-0031, resource: /base/decisions/architecture/ADR-0031-projection-tools-transient-exception.md }
+  - { id: adr-0044, resource: /base/decisions/architecture/ADR-0044-fragment-destination.md }
 ---
 
 # Definition
@@ -53,6 +54,7 @@ In the M365 agent package none of its 8 skills reads `okf-standard`'s references
 | Folders, file names, links, indexes and log entries | Each distillation change set, before it is applied[^adr-0024] |
 | Classifying each item of a fragment (addition, confirmation, update, refutation, conflict)[^adr-0024] | The resolution of every conflict in the [conflict log](/conflict-log.md) |
 | When `okf-lint` must run, and fixing what it reports | Domains and bounded contexts, restructurings and deprecations[^kdd-role] |
+| With open operational instances, the bundle of a fragment or a concept when the record names the instance, said before writing[^adr-0044] | With open operational instances, the bundle of a fragment or a concept when the record names none: the domain bundle or one open instance[^adr-0044] |
 | | Moving a concept to human-verified: it writes `verified: human:` only from that person's recorded answer, given in a structured question or on a review page private to them, naming each concept and its version[^adr-0033] |
 
 Approving a change set does not verify a concept. Verification is a separate act by a person[^adr-0024].
@@ -82,6 +84,7 @@ The two agents live in separate repositories. As long as both keep to the fragme
 
 * [ADR-0017: The Claude agent preloads every skill it needs; the M365 agent takes a configured subset](/base/decisions/architecture/ADR-0017-agent-skills-per-platform.md)
 * [SDR-0017: Fragment record immutable, capture fields backfilled from it](/base/decisions/standard/SDR-0017-fragment-capture-field-backfill.md)
+* [ADR-0044: A fragment's bundle is settled before it is written](/base/decisions/architecture/ADR-0044-fragment-destination.md)
 * [Actor](/base/domain/actor.md)
 
 [^kdd-role]: KDD bundle, knowledge architect role profile v1.3.
@@ -92,3 +95,4 @@ The two agents live in separate repositories. As long as both keep to the fragme
 [^adr-0017]: ADR-0017, decisions 3 and 5.
 [^adr-0024]: SDR-0017, decisions 6, 7 and 10.
 [^adr-0031]: ADR-0031, decision 4.
+[^adr-0044]: ADR-0044, decisions 1, 2 and 6.
