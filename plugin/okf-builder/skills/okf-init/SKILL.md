@@ -17,6 +17,10 @@ The root `index.md` lists `fragments/` and `base/`; `base/index.md` lists the ty
 
 No `.okfignore` is created; when `knowledge/` holds paths that are not part of the bundle (drafts, generated files), the person may add one at its root, gitignore-style globs that `okf-lint` does not read (standard §2).
 
+## The person at the keyboard
+
+The id of the person at the keyboard (ADR-0045): propose a `human:<id>` the bundle already uses that equals the part of `git config user.email` before the `@` or `git config user.name` in kebab-case, else `git config user.name` in kebab-case; where git gives nothing, ask the person; the person confirms it before anything is written with it, once per session, and no `human:` id or placeholder is written before that. The bundle's ids are the `human:` ids it already holds (`grep -rhoE "human:[A-Za-z0-9._-]*[A-Za-z0-9]" <root>/knowledge | sort -u`), and equals means the same id: with git's 'Ana Ruiz' and `aruiz@…`, a `human:ana` in the bundle is not proposed. Kebab-case is lowercase ASCII, each accented letter to its base letter and spaces to hyphens: 'José Núñez' gives `jose-nunez`. The person may answer with another id, which is then theirs; the answer to the question asked where git gives nothing is its own confirmation. An id confirmed earlier in the session, by this skill or another, is used again with no new question. In a repository with no bundle yet there is no id to find, so git's name in kebab-case is proposed (with git's 'Ana Ruiz', `human:ana-ruiz`, not the e-mail's part). When the person confirms no id, no `human:` id is written for them: `--actor` is `okf-builder/<model>`, and the summary (step 8) says that the bundle is not signed with their id.
+
 ## Steps
 
 1. Find the repo root (where `.git/` or the `CLAUDE.md` is). If `knowledge/index.md` already exists, say so and read its OKF profile, `okf_profile` (missing means knowledge/2.0, the older OKF profile):
@@ -27,7 +31,7 @@ No `.okfignore` is created; when `knowledge/` holds paths that are not part of t
    - `description`: one sentence.
    - `repo-url`: the git remote, if there is one.
    - `purpose`: what problem the project solves and for whom, if the person or the README says it; without it, Purpose holds the description.
-   - `actor`: the user's `human:<id>` (derive it from `git config user.email` before the `@`; confirm).
+   - `actor`: the person's `human:<id>`, as *The person at the keyboard* above says, confirmed before the script runs.
    - `dirs`: the typed directories under `base/`, all of the OKF profile's by default. If the project clearly has no data or metrics (e.g. a library), propose leaving out `data,metrics,computations`.
 3. Run:
    ```bash
@@ -45,7 +49,7 @@ No `.okfignore` is created; when `knowledge/` holds paths that are not part of t
    ```
 6. Run `okf-lint` (`uv run "<skills>/okf-standard/scripts/okf_lint.py" <root>/knowledge`) and show the result. `INDEX_EMPTY` warnings in empty directories are expected.
 7. Offer the Obsidian viewer setup (ADR-0032): `uv run "<skills>/okf-standard/scripts/okf_obsidian.py" <root>/knowledge` writes `.obsidian/app.json` (Markdown links in relative form, updated on rename), `.obsidian/.gitignore` (git keeps only `app.json` and itself, not each reader's window state) and `knowledge.base` (Bases views: Decisions, Awaiting human review, By type, Going stale over `base/`, Fragments over `fragments/`, reading the fields, values and types the bundle's Domain Profile names through aliases and every type that is a `Decision`, the bundle's local decision types included), so `knowledge/` opens in Obsidian as a vault whose bundle-absolute links resolve. Run it only if the person accepts. It works on an existing bundle too: when the person asks for it on one, run this step alone and skip the others. It never overwrites an existing file without `--force`; show its `created`, `rewritten` and `skipped (exists)` lines. When the setup is written, pass on its last line to the person: Obsidian names the vault after its folder, so 'Rename vault' renames `knowledge/` on disk and must not be used; to undo it, rename the folder back to `knowledge`.
-8. Summarize in 3–5 lines what was created and suggest the first capture (usually `okf-capture` with a decision or the context architecture view).
+8. Summarize in 3–5 lines what was created (and, when the person confirmed no id, that the bundle is not signed with their id) and suggest the first capture (usually `okf-capture` with a decision or the context architecture view).
 
 ## Open a unit of work
 

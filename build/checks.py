@@ -1225,6 +1225,70 @@ def fragment_destination(tmp: Path) -> None:
           f"({len(instructions)} characters), both within 8000")
 
 
+# The sentence each of the five skills holds once: how the id of the person at the keyboard is got (ADR-0045)
+PERSON_ID = ("The id of the person at the keyboard (ADR-0045): propose a `human:<id>` the bundle already uses that "
+             "equals the part of `git config user.email` before the `@` or `git config user.name` in kebab-case, else "
+             "`git config user.name` in kebab-case; where git gives nothing, ask the person; the person confirms it "
+             "before anything is written with it, once per session, and no `human:` id or placeholder is written before "
+             "that.")
+PERSON_SKILLS = ("okf-init", "okf-fragment", "okf-capture", "okf-distill", "okf-review")
+# The texts the rule replaced, which must be absent: okf-init's own derivation and okf-review's bare question
+PERSON_GONE = {"okf-init": "user.email` before the `@`; confirm", "okf-review": "(ask for it)"}
+# The three lines that held a PERSON_GONE text, each with the text it had before (the planted reverts)
+PERSON_REVERTS = {
+    "okf-init step 2 actor": ("okf-init", "`actor`: the person's `human:<id>`, as *The person at the keyboard* above "
+                              "says, confirmed before the script runs.",
+                              "`actor`: the user's `human:<id>` (derive it from `git config user.email` before the "
+                              "`@`; confirm)."),
+    "okf-review step 9": ("okf-review", "as the person's `human:<id>` (*The person at the keyboard* above).",
+                          "as the person's `human:<id>` (ask for it)."),
+    "okf-review Audit mode step 6": ("okf-review", "with the person's `human:<id>` (*The person at the keyboard* "
+                                     "above):", "with the person's `human:<id>` (ask for it):"),
+}
+
+
+def _person_wrong(skills: dict[str, str]) -> list[str]:
+    """What the five skills lack: PERSON_ID once in each, and no PERSON_GONE text in its skill."""
+    wrong = [f"{skill} holds the person's id sentence {skills[skill].count(PERSON_ID)} times, not once"
+             for skill in PERSON_SKILLS if skills[skill].count(PERSON_ID) != 1]
+    wrong += [f"{skill} holds {gone!r}" for skill, gone in PERSON_GONE.items() if gone in skills[skill]]
+    return wrong
+
+
+def person_id(tmp: Path) -> None:
+    """okf-init, okf-fragment, okf-capture, okf-distill and okf-review get the id of the person at the keyboard by one
+    rule (ADR-0045): its sentence once in each, okf-init without its e-mail derivation and okf-review without '(ask for
+    it)', in the source, the Copilot pack, the Cowork package and the agent package; each check failing on its planted
+    bug (reads the m365 and copilot steps' output)"""
+    places = {"source": PLUGIN / "skills",
+              "Copilot pack": Path("dist/copilot/.github/skills"),
+              "Cowork package": M365,
+              "agent package": Path("dist/m365/agent-package/skills")}
+    for where, root in places.items():
+        wrong = _person_wrong({skill: text(root / skill / "SKILL.md") for skill in PERSON_SKILLS})
+        expect(not wrong, f"in the {where}: {'; '.join(wrong)}")
+    print(f"the person's id sentence occurs once in each of the {len(PERSON_SKILLS)} skills, okf-init holds no "
+          f"{PERSON_GONE['okf-init']!r} and okf-review no {PERSON_GONE['okf-review']!r}, in the {', '.join(places)}")
+
+    source = {skill: text(places["source"] / skill / "SKILL.md") for skill in PERSON_SKILLS}
+    plants = {}
+    for skill in PERSON_SKILLS:
+        plants[f"{skill} sentence removed"] = (dict(source, **{skill: source[skill].replace(PERSON_ID, "", 1)}),
+                                               f"{skill} holds the person's id sentence 0 times")
+        plants[f"{skill} sentence reworded"] = (
+            dict(source, **{skill: source[skill].replace(PERSON_ID, PERSON_ID.replace(" ", "  ", 1), 1)}),
+            f"{skill} holds the person's id sentence 0 times")
+    for name, (skill, now, before) in PERSON_REVERTS.items():
+        expect(source[skill].count(now) == 1, f"{name} does not read {now!r} once")
+        plants[f"{name} reverted"] = (dict(source, **{skill: source[skill].replace(now, before, 1)}),
+                                      f"{skill} holds {PERSON_GONE[skill]!r}")
+    missed = [name for name, (skills, finding) in plants.items()
+              if not any(w.startswith(finding) for w in _person_wrong(skills))]
+    expect(not missed, f"the person's id check misses: {missed}")
+    print(f"the person's id check fails on the sentence removed and reworded in each of the {len(PERSON_SKILLS)} "
+          f"skills and on each of the {len(PERSON_REVERTS)} lines reverted, each with its own finding")
+
+
 def bundles(tmp: Path) -> None:
     """this repo's bundles are on knowledge/3.0; the 2.0 fixture equals examples/knowledge at 00e510e, before
     its migration"""
@@ -2578,7 +2642,7 @@ def closing(tmp: Path) -> None:
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture,
-         "metric-routing": metric_routing, "fragment-destination": fragment_destination,
+         "metric-routing": metric_routing, "fragment-destination": fragment_destination, "person-id": person_id,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
          "closing": closing}
