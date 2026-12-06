@@ -1134,13 +1134,36 @@ DESTINATION_FIXED = {
 # What okf-fragment step 1 reads the open instances from: one line naming each
 DESTINATION_READ = ("okf_lint.py", "--json", "`instances`", "`state`", "`closed`")
 DESTINATION_ADR = "ADR-0044"
+# The sentence each of the three skills holds once: the Domain Profile in force is read on the bundle chosen
+# (OKF-STANDARD §2.2)
+DESTINATION_PROFILE = ("Read the Domain Profile in force on the bundle chosen, once the destination is settled: for an "
+                       "instance it is the domain bundle's chain, then the instance's own `base/profile.md` "
+                       "(OKF-STANDARD §2.2).")
+# A log step names the log.md of the bundle chosen, never this one
+DESTINATION_NO_LOG = "knowledge/log.md"
+# The four log steps, each with the text it had when it named knowledge/log.md (the planted reverts)
+DESTINATION_LOGS = {
+    "okf-fragment step 7": ("okf-fragment", "to the `log.md` of the bundle chosen in step 1 under",
+                            "to `knowledge/log.md` under"),
+    "okf-fragment Backfill step 5": ("okf-fragment",
+                                     "entry in the `log.md` of the bundle that holds the fragments under",
+                                     "entry in `knowledge/log.md` under"),
+    "okf-capture step 5": ("okf-capture", "add an entry to the `log.md` of the bundle chosen in step 1 under",
+                           "add an entry to `knowledge/log.md` under"),
+    "okf-distill step 9": ("okf-distill", "in the `log.md` of the bundle that holds the fragment (and",
+                           "in `knowledge/log.md` (and"),
+}
 
 
 def _destination_wrong(skills: dict[str, str]) -> list[str]:
-    """What the three skills lack: each fixed sentence once, and a line of okf-fragment's step 1 naming every word of
-    DESTINATION_READ."""
+    """What the three skills lack: each fixed sentence once, DESTINATION_PROFILE once in each, no DESTINATION_NO_LOG,
+    and a line of okf-fragment's step 1 naming every word of DESTINATION_READ."""
     wrong = [f"{skill} holds {s[:40]!r}… {skills[skill].count(s)} times, not once"
              for skill, fixed in DESTINATION_FIXED.items() for s in fixed if skills[skill].count(s) != 1]
+    wrong += [f"{skill} holds the Domain Profile sentence {skills[skill].count(DESTINATION_PROFILE)} times, not once"
+              for skill in DESTINATION_FIXED if skills[skill].count(DESTINATION_PROFILE) != 1]
+    wrong += [f"{skill} names {DESTINATION_NO_LOG}" for skill in DESTINATION_FIXED
+              if DESTINATION_NO_LOG in skills[skill]]
     step1 = re.search(r"^1\. \*\*Find the bundle\*\*.*?(?=^2\. )", skills["okf-fragment"], re.S | re.M)
     if not step1 or not any(all(w in ln for w in DESTINATION_READ) for ln in step1.group(0).splitlines()):
         wrong.append(f"okf-fragment step 1 has no line naming {', '.join(DESTINATION_READ)}")
@@ -1149,9 +1172,10 @@ def _destination_wrong(skills: dict[str, str]) -> list[str]:
 
 def fragment_destination(tmp: Path) -> None:
     """okf-fragment, okf-distill and okf-capture settle a fragment's bundle (ADR-0044): their five fixed sentences once
-    each in the source, the Copilot pack, the Cowork package and the agent package, okf-fragment step 1 reading the
-    open instances from okf_lint.py --json's instances and state, and the agent naming ADR-0044 in its source and its
-    M365 instructions; each check failing on its planted bug (reads the m365 and copilot steps' output)"""
+    each, the sentence reading the Domain Profile in force on the bundle chosen (OKF-STANDARD §2.2) once in each and
+    no knowledge/log.md in any, in the source, the Copilot pack, the Cowork package and the agent package, okf-fragment
+    step 1 reading the open instances from okf_lint.py --json's instances and state, and the agent naming ADR-0044 in
+    its source and its M365 instructions; each check failing on its planted bug (reads the m365 and copilot steps' output)"""
     places = {"source": PLUGIN / "skills",
               "Copilot pack": Path("dist/copilot/.github/skills"),
               "Cowork package": M365,
@@ -1160,7 +1184,8 @@ def fragment_destination(tmp: Path) -> None:
         wrong = _destination_wrong({skill: text(root / skill / "SKILL.md") for skill in DESTINATION_FIXED})
         expect(not wrong, f"in the {where}: {'; '.join(wrong)}")
     n = sum(len(f) for f in DESTINATION_FIXED.values())
-    print(f"the {n} destination sentences occur once each, and okf-fragment step 1 reads `instances` and `state` from "
+    print(f"the {n} destination sentences occur once each, the Domain Profile sentence once in each of the three "
+          f"skills, none names {DESTINATION_NO_LOG}, and okf-fragment step 1 reads `instances` and `state` from "
           f"okf_lint.py --json, in the {', '.join(places)}")
 
     source = {skill: text(places["source"] / skill / "SKILL.md") for skill in DESTINATION_FIXED}
@@ -1173,10 +1198,19 @@ def fragment_destination(tmp: Path) -> None:
     for w in ("`instances`", "`state`"):
         plants[f"{w} dropped from okf-fragment step 1"] = dict(
             source, **{"okf-fragment": source["okf-fragment"].replace(w, w.strip("`"))})
+    for skill in DESTINATION_FIXED:
+        plants[f"{skill} Domain Profile sentence removed"] = dict(
+            source, **{skill: source[skill].replace(DESTINATION_PROFILE, "", 1)})
+        plants[f"{skill} Domain Profile sentence reworded"] = dict(
+            source, **{skill: source[skill].replace(DESTINATION_PROFILE, DESTINATION_PROFILE.replace(" ", "  ", 1), 1)})
+    for name, (skill, now, before) in DESTINATION_LOGS.items():
+        expect(source[skill].count(now) == 1, f"{name} does not read {now!r} once")
+        plants[f"{name} back to {DESTINATION_NO_LOG}"] = dict(source, **{skill: source[skill].replace(now, before, 1)})
     missed = [name for name, skills in plants.items() if not _destination_wrong(skills)]
     expect(not missed, f"the destination check misses: {missed}")
-    print(f"the destination check fails on each of the {n} sentences removed and reworded, and on `instances` and "
-          "`state` dropped from okf-fragment step 1")
+    print(f"the destination check fails on each of the {n} sentences removed and reworded, on the Domain Profile "
+          f"sentence removed and reworded in each skill, on each of the {len(DESTINATION_LOGS)} log steps back to "
+          f"{DESTINATION_NO_LOG}, and on `instances` and `state` dropped from okf-fragment step 1")
 
     sys.path.insert(0, str(ROOT / "build"))
     import export_m365
