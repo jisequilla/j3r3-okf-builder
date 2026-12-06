@@ -7,8 +7,8 @@ tags: [system, plugin, skills]
 status: stable
 owner: human:jisequilla
 runtime: agent-skills
-generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-06T02:08:38Z }
-verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:48Z }, { by: human:jisequilla, at: 2026-11-17T20:57:16Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }, { by: human:jisequilla, at: 2026-12-06T02:09:41Z }]
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-06T07:50:41Z }
+verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:48Z }, { by: human:jisequilla, at: 2026-11-17T20:57:16Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }, { by: human:jisequilla, at: 2026-12-06T02:09:41Z }, { by: human:jisequilla, at: 2026-12-06T07:53:56Z }]
 ---
 
 # Responsibility
@@ -31,7 +31,7 @@ Give any agent the instructions to create, maintain, validate, query and migrate
 | okf-migrate | "migrate to 0.2", "export for 0.1" | okf_migrate.py |
 | okf-projection | "create a projection", "refresh the projections", "which projections are stale" | okf_projection.py ([ADR-0031](/base/decisions/architecture/ADR-0031-projection-tools-transient-exception.md)) |
 
-When a knowledge/3.0 domain bundle holds open operational instances, the bundle a record goes to is settled before anything is written ([ADR-0044](/base/decisions/architecture/ADR-0044-fragment-destination.md)). `okf-fragment` reads the open instances from `okf_lint.py --json`, the entries of `instances` whose `state` is not `closed`. The fragment goes to the instance the record names by its id or its title, and the skill says so before writing; when the record names none, it asks the person, with the domain bundle and each open instance as the choices. A record about both a unit of work and how such work is done is one fragment, in the instance. A closed instance is never a destination: a record that names only closed instances goes to the domain bundle with no question, linking each. Once an instance is chosen, the fragment, its log entry and its indexes are the instance's own. `okf-distill` lists the pending fragments by bundle, the domain bundle's and each open instance's, and distills each into the bundle that holds it. `okf-capture` settles a concept's bundle as `okf-fragment` does, from what the person asks or by asking, and writes it under the chosen instance's own `base/`.
+When a knowledge/3.0 domain bundle holds open operational instances, the bundle a record goes to is settled before anything is written ([ADR-0044](/base/decisions/architecture/ADR-0044-fragment-destination.md)). `okf-fragment` reads the open instances from `okf_lint.py --json`, the entries of `instances` whose `state` is not `closed`. The fragment goes to the instance the record names by its id or its title, and the skill says so before writing; when the record names none, it asks the person, with the domain bundle and each open instance as the choices. A record about both a unit of work and how such work is done is one fragment, in the instance. A closed instance is never a destination: a record that names only closed instances goes to the domain bundle with no question, linking each. Once an instance is chosen, the fragment, its log entry and its indexes are the instance's own. `okf-distill` lists the pending fragments by bundle, the domain bundle's and each open instance's, and distills each into the bundle that holds it. `okf-capture` settles a concept's bundle as `okf-fragment` does, from what the person asks or by asking, and writes it under the chosen instance's own `base/`. The three skills read the Domain Profile in force on the bundle chosen, once the destination is settled, so a local type is offered only after it: for an instance it is the domain bundle's chain, then the instance's own `base/profile.md` (OKF-STANDARD §2.2), and the log entry goes to the `log.md` of the bundle chosen.
 
 # Agent
 
