@@ -15,7 +15,10 @@ are errors (or warnings with --strict). Notices are neither and never fail.
 In a knowledge/3.0 bundle the Domain Profile (built-in layer, extends,
 base/profile.md) must be well formed (okf_profile.py); --profiles lists what is
 in force at a path and which source declared each item, the questions the
-profile maps included (every one, at any path). Each concept is checked,
+profile maps included (every one, at any path); on an operational bundle in a
+tree, the built-in layer, then the domain bundle's layers, each named by its
+path from the bundle (../../base/profile.md), then the bundle's own
+base/profile.md (standard §2.2). Each concept is checked,
 aliases resolved first, against what is in force for its type and its directory:
 a requirement with its own code under that code (the built-in profile keeps the
 per-field checks of a Knowledge Fragment and an Open Question that way), one
@@ -64,7 +67,7 @@ import shlex
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -109,9 +112,9 @@ from okf_common import (  # noqa: E402
     walk_bundle,
 )
 from okf_profile import (BUILTIN, DOMAIN_BUNDLE, DOMAIN_PROFILE, IGNORED_20_NOTICE, OWN_REL, PROFILE_KEYS,  # noqa: E402
-                         SPEC_KEYS, Resolved, _lvl, alias_keys, ancestors, bundle_path, canonical_kind, concept_type,
-                         concept_force, families_at, format_in_force, ignored_in_20, in_force, is_a, kind_in_force,
-                         load_profile, misplaced, operational_kinds, prefix_in_force, resolve_aliases)
+                         SPEC_KEYS, Layer, Resolved, _lvl, alias_keys, ancestors, bundle_path, canonical_kind,
+                         concept_type, concept_force, families_at, format_in_force, ignored_in_20, in_force, is_a,
+                         kind_in_force, load_profile, misplaced, operational_kinds, prefix_in_force, resolve_aliases)
 
 
 OUTDATED_NOTICE = f"profile {PROFILE_20} is outdated: run okf_migrate.py --profile {PROFILE_30}"
@@ -1409,6 +1412,7 @@ class Tree:
     parent: Path
     allowed: list
     expected: str | None
+    root: Path | None = None  # the domain bundle, when find_tree followed the parents up to it
 
 
 MAX_DEPTH = 32  # how many parents lint follows up from a bundle linted on its own
@@ -1484,7 +1488,17 @@ def find_tree(bundle: Path, rep: Report) -> Tree | None:
     allowed = held_kinds(root_frontmatter(parent), domain)
     expected = next((k for k in allowed if bundle.parent.resolve() == (parent / kind_in_force(domain, k)["directory"])
                      .resolve()), None)
-    return Tree(domain, parent, allowed, expected)
+    return Tree(domain, parent, allowed, expected, cur)
+
+
+def domain_as_seen_from(bundle: Path, tree: Tree) -> Resolved:
+    """--profiles on an operational bundle: the domain bundle's Domain Profile with each of its layers but the
+    built-in one named by its path from this bundle (../../base/profile.md), so that it never reads as the bundle's
+    own base/profile.md (standard §2.2). A profile pinned at a commit keeps its repository path. Lint's own findings
+    keep the domain's names: only what --profiles lists is renamed."""
+    up = Path(os.path.relpath(tree.root, bundle)).as_posix()
+    return replace(tree.domain, layers=[lay if lay.source == BUILTIN or "@" in lay.source
+                                        else Layer(f"{up}/{lay.source}", lay.data) for lay in tree.domain.layers])
 
 
 def _open_conflicts(doc: Doc) -> int:
@@ -1741,7 +1755,9 @@ def main(argv=None) -> int:
                     help="spec version to validate against (auto: okf_version of the root index, or heuristic)")
     ap.add_argument("--profiles", nargs="?", const="/", metavar="PATH",
                     help="list the Domain Profile in force at PATH (a bundle path such as /base/clients/, or a "
-                         "file or directory inside the bundle; default /) and which source declared each item")
+                         "file or directory inside the bundle; default /) and which source declared each item; "
+                         "on an operational bundle, the domain bundle's layers follow the built-in one, named by "
+                         "their path from it (../../base/profile.md)")
     ap.add_argument("--run-validators", action="store_true",
                     help="run the commands the Domain Profile's validator entries declare (never run without it)")
     ap.add_argument("--no-nested", action="store_true",
@@ -1760,7 +1776,12 @@ def main(argv=None) -> int:
                   file=sys.stderr)
             return 2
         scan = scan_bundle(bundle)
-        prof, findings, notices = profile_structure(bundle, scan.docs)
+        rep = Report()
+        tree = find_tree(bundle, rep)
+        prof, findings, notices = profile_structure(bundle, scan.docs, tree.domain if tree is not None else None)
+        if tree is not None and declared_profile(bundle) == PROFILE_30:
+            prof = load_profile(bundle, read_own=True, domain=domain_as_seen_from(bundle, tree))
+        findings = [{k: i[k] for k in ("level", "code", "path", "message")} for i in rep.items] + findings
         info = redact_leaks({**in_force(prof, bundle_path(bundle, args.profiles)), "findings": findings,
                              "notices": scan_notices(scan) + notices})
         print(json.dumps(info, ensure_ascii=False, indent=2, default=str) if args.json else format_in_force(info))
@@ -4948,6 +4969,88 @@ def test_a_pending_fragment_in_a_closed_instance_is_read_through_the_value_alias
     _tree_bundle(k / "requests/req-1", closed, extra={"fragments/f.md": _fragment("", "ingerido: false")})
     _list_instances(k / "requests")
     assert _rule16(lint(k)[0]) == [("CLOSED_LOOSE_END", "requests/req-1/fragments/f.md")]
+
+
+_LOCAL_PROFILE = ("types:\n  Payments Meeting: { extends: Knowledge Fragment, description: A payments meeting }\n"
+                  "rules:\n  - { name: meeting-names-team, when: { type: Payments Meeting }, require: [team] }\n"
+                  "aliases:\n  types: { Fragmento: Knowledge Fragment }\n"
+                  "  values: [{ from: { ingerido: false }, to: { distillation_status: pending } }]\n")
+
+
+def _profiles(argv: list, capsys) -> tuple[int, dict]:
+    capsys.readouterr()
+    code = main([*argv, "--profiles", "/fragments/", "--json"])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def _local_items(info: dict) -> list[tuple]:
+    """The local types, rules and aliases --profiles lists, with their targets but not their sources."""
+    return ([(t, v["extends"]) for t, v in info["types"].items() if v["source"] != BUILTIN]
+            + [r["name"] for r in info["rules"] if r["source"] != BUILTIN]
+            + [(n, a["to"]) for kind in ("types", "fields") for n, a in info["aliases"][kind].items()]
+            + [(a["from"], a["to"]) for a in info["aliases"]["values"]])
+
+
+def test_profiles_on_an_instance_lists_the_domain_chain_then_its_own_profile(tmp_path, capsys):
+    k = _tree_bundle(tmp_path / "knowledge", kind_dirs=("requests",), profile=_KINDS_PROFILE + _LOCAL_PROFILE)
+    _tree_bundle(k / "requests/req-1", _OPEN)
+    _tree_bundle(k / "requests/req-2", _OPEN, profile="types:\n  Payments Note: { extends: Term }\n")
+    _list_instances(k / "requests")
+    up = "../../base/profile.md"
+    code, info = _profiles([str(k / "requests/req-1")], capsys)
+    assert code == 0 and info["findings"] == [] and info["sources"] == [BUILTIN, up]
+    assert info["types"]["Payments Meeting"]["source"] == up and "Payments Meeting" in info["types_allowed"]
+    assert info["aliases"]["types"]["Fragmento"] == {"to": "Knowledge Fragment", "source": up}
+    assert [a["source"] for a in info["aliases"]["values"]] == [up]
+    assert info["kinds"]["Request"]["source"] == up
+    # the same types, rules and aliases as the domain bundle lists at the instance's fragments/
+    capsys.readouterr()
+    assert main([str(k), "--profiles", "/requests/req-1/fragments/", "--json"]) == 0
+    there = json.loads(capsys.readouterr().out)
+    assert _local_items(info) == _local_items(there) != [] and info["types_allowed"] == there["types_allowed"]
+    capsys.readouterr()
+    assert main([str(k / "requests/req-1"), "--profiles", "/fragments/"]) == 0
+    out = capsys.readouterr().out
+    assert f"sources: built-in, {up}\n" in out and f"type Payments Meeting extends Knowledge Fragment  [{up}]" in out
+    assert f"alias (type) Fragmento → Knowledge Fragment  [{up}]" in out
+    # an instance with its own base/profile.md: that layer comes last, under its own name
+    code, own = _profiles([str(k / "requests/req-2")], capsys)
+    assert code == 0 and own["findings"] == [] and own["sources"] == [BUILTIN, up, OWN_REL]
+    assert own["types"]["Payments Note"]["source"] == OWN_REL and own["types"]["Payments Meeting"]["source"] == up
+
+
+def test_profiles_on_a_domain_bundle_and_on_a_bundle_with_no_tree_names_no_domain_layer(tmp_path, capsys):
+    k = _tree_bundle(tmp_path / "knowledge", kind_dirs=("requests",), profile=_KINDS_PROFILE + _LOCAL_PROFILE)
+    _tree_bundle(k / "requests/req-1", _OPEN)
+    _list_instances(k / "requests")
+    code, info = _profiles([str(k)], capsys)
+    assert code == 0 and info["sources"] == [BUILTIN, OWN_REL]
+    assert info["types"]["Payments Meeting"]["source"] == OWN_REL
+    extracted = _tree_bundle(tmp_path / "extracted", "kind: Request\nstate: open\n")
+    code, info = _profiles([str(extracted)], capsys)
+    assert info["sources"] == [BUILTIN] and "Payments Meeting" not in info["types"]
+
+
+def test_lint_names_the_domain_layer_of_an_instance_finding_as_before(tmp_path, capsys):
+    k = _tree_bundle(tmp_path / "knowledge", kind_dirs=("requests",), profile=_KINDS_PROFILE + _LOCAL_PROFILE)
+    meeting = _fragment("pending").replace("type: Knowledge Fragment", "type: Payments Meeting")
+    _tree_bundle(k / "requests/req-1", _OPEN, extra={"fragments/m.md": meeting})
+    _list_instances(k / "requests")
+    for bundle, path in ((k, "requests/req-1/fragments/m.md"), (k / "requests/req-1", "fragments/m.md")):
+        capsys.readouterr()
+        main([str(bundle), "--json"])
+        found = [(i["code"], i["path"], i.get("source")) for i in json.loads(capsys.readouterr().out)["findings"]
+                 if i["code"] == "PROFILE_RULE"]
+        assert found == [("PROFILE_RULE", path, OWN_REL)]
+
+
+def test_profiles_on_an_instance_with_a_broken_parent_reports_it(tmp_path, capsys):
+    k = _tree_bundle(tmp_path / "knowledge", kind_dirs=("requests",), profile=_KINDS_PROFILE + _LOCAL_PROFILE)
+    _tree_bundle(k / "requests/req-1", "kind: Request\nstate: open\nparent: ..\n")
+    _list_instances(k / "requests")
+    code, info = _profiles([str(k / "requests/req-1")], capsys)
+    assert code == 1 and info["sources"] == [BUILTIN]
+    assert [(f["code"], f["path"]) for f in info["findings"]] == [("BAD_PARENT", "index.md")]
 
 
 def _closed_with_question(root: Path, aliases: str, fields: str, typ: str = "Open Question") -> Path:
