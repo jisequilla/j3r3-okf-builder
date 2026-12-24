@@ -78,6 +78,8 @@ have no effect on it):
 
 Every step migrates only what lint reads: the paths .okfignore matches and nested bundles are
 left byte-identical (a plain directory of Markdown without OKF frontmatter is read as today).
+A Markdown file of what it reads that cannot be read (a symbolic-link loop, a symbolic link to nothing, not UTF-8:
+lint's FILE_UNREADABLE) stops every step with exit 2, one ERROR line per file, before anything is written.
 
 --out DIR writes a migrated copy and leaves the source bundle untouched (recommended for 0.2→0.1).
 It edits the frontmatter text by key blocks to keep order, comments and unknown keys;
@@ -884,6 +886,12 @@ def main(argv=None) -> int:
     src = Path(args.bundle).resolve() if args.bundle else find_bundle()
     if src is None or not src.is_dir():
         print("ERROR: bundle not found (knowledge/index.md). Pass its path.", file=sys.stderr)
+        return 2
+    unreadable = [d for d in bundle_docs(src) if d.unreadable is not None]
+    for d in unreadable:
+        print(f"ERROR: {d.rel} cannot be read ({d.unreadable}): fix it, remove it or list it in .okfignore, then run "
+              "okf_migrate.py again; nothing written", file=sys.stderr)
+    if unreadable:
         return 2
     if args.move_decisions:
         return move_decisions(src, args.dry_run)
@@ -2515,6 +2523,27 @@ def test_move_decisions_leaves_a_link_of_a_block_quote_that_continues_after_the_
     assert _outside_link_targets(before, after) == []
     of_rel = [f for f in found if f[2] == rel]
     assert [f for f in _findings(k) if f[2] == rel] == of_rel and [f for f in of_rel if "ADR-0001-x" in f[3]] == []
+
+
+
+def test_an_unreadable_file_stops_every_step_with_exit_2_and_nothing_written(tmp_path, capsys):
+    from okf_lint import _plant_unreadable
+
+    got = {}
+    for how in ("latin1", "loop", "dangling"):
+        (d := tmp_path / how).mkdir()
+        k = _bundle_20(d)
+        _plant_unreadable(k / "decisions" / "bad.md", how)
+        before = {p.relative_to(k).as_posix(): (p.readlink() if p.is_symlink() else p.read_bytes())
+                  for p in sorted(k.rglob("*")) if p.is_symlink() or p.is_file()}
+        capsys.readouterr()
+        codes = [main([str(k), *argv]) for argv in (["--to", "0.1"], ["--profile", "knowledge/3.0"])]
+        after = {p.relative_to(k).as_posix(): (p.readlink() if p.is_symlink() else p.read_bytes())
+                 for p in sorted(k.rglob("*")) if p.is_symlink() or p.is_file()}
+        err = capsys.readouterr().err.splitlines()
+        got[how] = (codes, after == before, len(err), all(line.startswith("ERROR: decisions/bad.md cannot be read (")
+                                                          for line in err))
+    assert got == {how: ([2, 2], True, 2, True) for how in got}
 
 
 if __name__ == "__main__":

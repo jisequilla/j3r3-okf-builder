@@ -45,6 +45,9 @@ two rule layers find is one notice and is listed under "skipped". Lint does not
 read what .okfignore at the root matches ("ignored"), a nested bundle (a
 subdirectory whose index.md declares okf_version) or a non-OKF directory (no
 index.md, no Markdown file with a type or a title); each of the last two is a notice.
+A Markdown file it reads that cannot be read as UTF-8 (a symbolic-link loop, a
+symbolic link to nothing, bytes that are not UTF-8) is one FILE_UNREADABLE error
+naming the reason, its only finding; every other file is checked as usual.
 
 A nested bundle in the directory of a kind the bundle holds (standard §2.2) is
 an operational bundle: lint checks it as a bundle of its own, against the
@@ -103,6 +106,7 @@ from okf_common import (  # noqa: E402
     is_iso,
     is_iso_date_or_datetime,
     resolve_link,
+    resolved,
     root_frontmatter,
     table_cells,
     template_placeholder_line,
@@ -190,7 +194,7 @@ class Report:
 def check_index(doc: Doc, bundle: Path, rep: Report, docs_by_path: dict, profile: bool = True,
                 excluded: set | None = None) -> None:
     """excluded: the resolved paths scan_bundle leaves out (ignored, nested bundles, non-OKF directories); an index
-    need not list them."""
+    need not list them, nor a file of docs_by_path that cannot be read (its one finding is FILE_UNREADABLE)."""
     is_root = doc.path.parent.resolve() == bundle.resolve()
     if doc.has_fm_block and not is_root:
         rep.error("INDEX_FM", doc.rel, "index.md outside the root must not have frontmatter (§8)")
@@ -212,21 +216,23 @@ def check_index(doc: Doc, bundle: Path, rep: Report, docs_by_path: dict, profile
             continue
         if target.is_dir():
             continue
-        if not target.exists():
+        if not target.exists() and getattr(docs_by_path.get(target), "unreadable", None) is None:
             rep.warn("INDEX_BROKEN", doc.rel, f"index entry points to a missing file: {e}")
     # Concepts of the directory that are not listed
     listed = set()
     for e in entries:
         t = resolve_link(bundle, doc, e)
         if t is not None:
-            listed.add(t.resolve())
+            listed.add(resolved(t))
             if t.is_dir():
-                listed.add((t / "index.md").resolve())
+                listed.add(resolved(t / "index.md"))
     for p in sorted(doc.path.parent.iterdir()):
-        if p.name.startswith(".") or p.resolve() in (excluded or ()):
+        if p.name.startswith(".") or resolved(p) in (excluded or ()):
+            continue
+        if getattr(docs_by_path.get(resolved(p)), "unreadable", None) is not None:
             continue
         if p.is_file() and p.suffix == ".md" and p.name not in ("index.md", "log.md"):
-            if p.resolve() not in listed:
+            if resolved(p) not in listed:
                 rep.warn("INDEX_STALE", doc.rel, f"concept not listed in the index: {p.name}")
         if p.is_dir() and (p / "index.md").exists():
             if (p / "index.md").resolve() not in listed and p.resolve() not in listed:
@@ -270,10 +276,12 @@ def name_problem(name: str, prefix: str | None) -> str | None:
 
 
 def check_concept(doc: Doc, bundle: Path, rep: Report, profile: bool, now: datetime, version: str = "0.2",
-                  pname: str = PROFILE_20, prof: Resolved | None = None, forces: dict | None = None) -> None:
+                  pname: str = PROFILE_20, prof: Resolved | None = None, forces: dict | None = None,
+                  unreadable: frozenset = frozenset()) -> None:
     """One concept: the spec-level checks, then, when prof is given, the Domain Profile in force for its type
     and its directory (forces caches it per type and covering families). With prof, aliases are resolved
-    first, so every check reads the type, field or value a local name stands for."""
+    first, so every check reads the type, field or value a local name stands for. unreadable: the resolved paths of
+    the files the scan cannot read; a link to one is not a BROKEN_LINK (the file's one finding is FILE_UNREADABLE)."""
     if not doc.has_fm_block:
         rep.error("NO_FRONTMATTER", doc.rel, "concept has no YAML frontmatter block (§11.1)")
         return
@@ -411,7 +419,7 @@ def check_concept(doc: Doc, bundle: Path, rep: Report, profile: bool, now: datet
         except ValueError:
             rep.warn("LINK_OUTSIDE", doc.rel, f"link leaves the bundle: {link}")
             continue
-        if not target.exists():
+        if not target.exists() and target not in unreadable:
             rep.warn("BROKEN_LINK", doc.rel, f"broken link (tolerated by §6.1): {link}")
 
 
@@ -1190,8 +1198,11 @@ def redact_leaks(obj):
 
 def check_secrets(docs: list[Doc], rep: Report) -> None:
     """SECRET_IN_BUNDLE (error, spec): one per line of a bundle file, frontmatter included, that holds a credential
-    (leak_kind). The message names the line and what was found, never the value."""
+    (leak_kind). The message names the line and what was found, never the value. A file that cannot be read is not
+    read again (its finding is FILE_UNREADABLE)."""
     for d in docs:
+        if d.unreadable is not None:
+            continue
         for n, line in enumerate(d.path.read_text(encoding="utf-8").splitlines(), 1):
             kind = leak_kind(line)
             if kind:
@@ -1650,10 +1661,12 @@ def lint(bundle: Path, profile: bool = True, version: str = "auto",
         tree = find_tree(bundle, rep)
     now = datetime.now(timezone.utc)
     scan = scan_bundle(bundle)
-    docs = scan.docs
+    unreadable = [d for d in scan.docs if d.unreadable is not None]
+    unread = {d.rel for d in unreadable}
+    docs = [d for d in scan.docs if d.unreadable is None]  # every check that reads a file's content or judges a concept
     excluded = scan.excluded(bundle)
     rep.ignored, rep.concepts = scan.ignored, len([d for d in docs if not d.is_reserved])
-    by_path = {d.path.resolve(): d for d in docs}
+    by_path = {resolved(d.path): d for d in scan.docs}
     declared = declared_profile(bundle)
     foreign = declared not in (None, *SHIPPED_PROFILES)
     layered = profile and declared == PROFILE_30
@@ -1699,19 +1712,20 @@ def lint(bundle: Path, profile: bool = True, version: str = "auto",
         how = f"forced version: {version} (--okf-version)" if forced else f"inferred version: {version} ({origin})"
         rep.warn("UNSUPPORTED_OKF_VERSION", "index.md", f"root index.md declares okf_version '{unsupported}', which is "
                  f"not {' or '.join(SUPPORTED_VERSIONS)}; {how}")
-    elif origin != "declared" and profile:
+    elif origin != "declared" and profile and "index.md" not in unread:
         rep.warn("NO_OKF_VERSION", "index.md", f"root index.md has no okf_version; inferred version: {version} ({origin})")
 
     if profile:
-        if not (bundle / "index.md").exists():
+        if not (bundle / "index.md").exists() and "index.md" not in unread:
             rep.error("PROFILE_NO_INDEX", "index.md", "knowledge/index.md is missing (profile §7.4)")
-        if not (bundle / "log.md").exists():
+        if not (bundle / "log.md").exists() and "log.md" not in unread:
             rep.error("PROFILE_NO_LOG", "log.md", "knowledge/log.md is missing (profile §7.4)")
         proj = bundle / "project.md"
         if not proj.exists():
-            rep.error("PROFILE_NO_PROJECT", "project.md", "knowledge/project.md with type: Project is missing (profile §7.4)")
+            if "project.md" not in unread:
+                rep.error("PROFILE_NO_PROJECT", "project.md", "knowledge/project.md with type: Project is missing (profile §7.4)")
         else:
-            d = by_path.get(proj.resolve())
+            d = by_path.get(resolved(proj))
             if d and d.frontmatter and concept_type(prof, d.frontmatter) != "Project":
                 rep.error("PROFILE_PROJECT_TYPE", "project.md", "project.md must have type: Project")
         typed = [(d, concept_type(prof, d.frontmatter)) for d in docs if d.frontmatter and not d.is_reserved]
@@ -1722,7 +1736,11 @@ def lint(bundle: Path, profile: bool = True, version: str = "auto",
             logs = ", ".join(d.rel for d, t in typed if t == "Conflict Log")
             rep.error("PROFILE_MANY_CONFLICT_LOGS", "conflict-log.md", f"more than one concept has type: Conflict Log ({logs})")
 
+    for d in unreadable:
+        rep.add("ERROR", "FILE_UNREADABLE", d.rel, f"the file cannot be read: {d.unreadable}; a concept is a UTF-8 "
+                "Markdown file (fix it, remove it or list it in .okfignore)", layer=SPEC)
     forces: dict = {}
+    unread_paths = frozenset(resolved(d.path) for d in unreadable)
     for d in docs:
         if d.path.name == "index.md":
             check_index(d, bundle, rep, by_path, profile, excluded)
@@ -1731,10 +1749,10 @@ def lint(bundle: Path, profile: bool = True, version: str = "auto",
                 rep.warn("LOG_TYPE", d.rel, "log.md with frontmatter should be type: Log, or have no frontmatter")
             check_log(d, rep)
         else:
-            check_concept(d, bundle, rep, profile, now, version, pname, prof, forces)
+            check_concept(d, bundle, rep, profile, now, version, pname, prof, forces, unread_paths)
     if profile:
         check_audit(docs, bundle, prof, rep, layered, scan.nested)
-    check_secrets(docs, rep)
+    check_secrets(scan.docs, rep)
     if prof is not None:
         run_validators(bundle, docs, prof, rep, validators)
     if profile and foreign:
@@ -5448,6 +5466,131 @@ def test_a_bundle_found_gives_no_hint_with_a_candidate_beside_it(tmp_path, capsy
     (repo / "okf-vault" / ".obsidian" / "app.json").write_text("{}\n", encoding="utf-8")
     beside = [_rn_run(repo, argv, capsys) for argv in ([str(repo / "knowledge")], [])]
     assert beside == alone and all(err == "" and "holds an OKF bundle" not in out for _, out, err in beside)
+
+
+
+# FILE_UNREADABLE ----------------------------------------------------------------------------------------------------
+# The four Markdown files a scan cannot read, as (path, how it is planted, the reason the message names): a
+# symbolic-link loop at the root and under base/, a link to nothing, Latin-1 bytes, and a dot-prefixed loop (the scan
+# skips dot directories, not dot files).
+_UNREADABLE = [("loop.md", "loop", "a symbolic-link loop"), ("base/loop.md", "loop", "a symbolic-link loop"),
+               ("gone.md", "dangling", "a symbolic link to nothing"), ("bad.md", "latin1", "not UTF-8"),
+               (".x.md", "loop", "a symbolic-link loop")]
+
+
+def pytest_generate_tests(metafunc):
+    if "unreadable_case" in metafunc.fixturenames:
+        metafunc.parametrize("unreadable_case", _UNREADABLE, ids=[rel for rel, _, _ in _UNREADABLE])
+
+
+def _plant_unreadable(path: Path, how: str) -> None:
+    """Replace path with a Markdown file that cannot be read: a symbolic link to itself (loop), to a missing file
+    (dangling) or the Latin-1 bytes E9 74 E9 0A (latin1)."""
+    if path.is_symlink() or path.exists():
+        path.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if how == "loop":
+        path.symlink_to(path.name)
+    elif how == "dangling":
+        path.symlink_to("nowhere.md")
+    else:
+        path.write_bytes(b"\xe9t\xe9\n")
+
+
+def _code_paths(rep: Report) -> list[tuple[str, str]]:
+    return [(i["code"], i["path"]) for i in rep.items]
+
+
+def test_an_unreadable_markdown_file_is_one_file_unreadable_error_and_exit_1(tmp_path, unreadable_case, capsys):
+    rel, how, reason = unreadable_case
+    k = _bundle_30(tmp_path)
+    _plant_unreadable(k / rel, how)
+    rep, _, _ = lint(k)
+    assert [(i["level"], i["code"], i["path"], i["layer"]) for i in rep.items] == [
+        ("ERROR", "FILE_UNREADABLE", rel, "spec")]
+    assert reason in rep.items[0]["message"]
+    assert main([str(k)]) == 1
+    assert f"FILE_UNREADABLE        {rel}: the file cannot be read: {reason}" in capsys.readouterr().out
+
+
+def test_the_rest_of_the_bundle_is_checked_beside_an_unreadable_file(tmp_path, unreadable_case):
+    rel, how, _ = unreadable_case
+    k = _bundle_30(tmp_path)
+    _with_link(k, "/base/missing.md")
+    assert _code_paths(lint(k)[0]) == [("BROKEN_LINK", _FRAGMENT)]
+    _plant_unreadable(k / rel, how)
+    assert _code_paths(lint(k)[0]) == [("FILE_UNREADABLE", rel), ("BROKEN_LINK", _FRAGMENT)]
+
+
+def test_json_counts_one_file_unreadable(tmp_path, unreadable_case, capsys):
+    rel, how, _ = unreadable_case
+    k = _bundle_30(tmp_path)
+    _plant_unreadable(k / rel, how)
+    assert main([str(k), "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["metrics"]["count_per_code"] == {"FILE_UNREADABLE": 1}
+    assert [(i["code"], i["path"]) for i in data["findings"]] == [("FILE_UNREADABLE", rel)]
+
+
+def test_an_unreadable_reserved_file_has_only_its_one_finding(tmp_path):
+    got, want = {}, {}
+    for rel in ("index.md", "log.md", "project.md", "base/index.md", "fragments/index.md"):
+        for how in ("loop", "dangling", "latin1"):
+            (d := tmp_path / f"{rel.replace('/', '-')}-{how}").mkdir()
+            k = _bundle_30(d)
+            _plant_unreadable(k / rel, how)
+            got[rel, how], want[rel, how] = _code_paths(lint(k)[0]), [("FILE_UNREADABLE", rel)]
+            if rel == "index.md":  # the root's okf_version and okf_profile are not read: lint infers both
+                got[rel, how] = [f for f in got[rel, how] if f[0] == "FILE_UNREADABLE"]
+    assert got == want
+
+
+def test_a_link_or_an_index_entry_to_an_unreadable_file_is_not_a_broken_link(tmp_path):
+    k = _bundle_30(tmp_path)
+    _with_link(k, "/base/gone.md")
+    (k / "base" / "index.md").write_text("# base\n\n* [Gone](gone.md) - Gone.\n", encoding="utf-8")
+    _plant_unreadable(k / "base" / "gone.md", "dangling")
+    assert _code_paths(lint(k)[0]) == [("FILE_UNREADABLE", "base/gone.md")]
+
+
+def test_an_ignored_unreadable_file_is_never_read(tmp_path, unreadable_case, monkeypatch):
+    import okf_common
+
+    rel, how, _ = unreadable_case
+    k = _bundle_30(tmp_path)
+    _plant_unreadable(k / rel, how)
+    (k / ".okfignore").write_text(rel + "\n", encoding="utf-8")
+    read: list[str] = []
+    load = okf_common.load_doc
+    monkeypatch.setattr(okf_common, "load_doc", lambda b, p: read.append(p.relative_to(b).as_posix()) or load(b, p))
+    rep, _, _ = lint(k)
+    assert (rep.items, rep.ignored, rel in read) == ([], [rel], False)
+
+
+def test_an_unreadable_file_in_a_nested_bundle_or_a_non_okf_directory_gives_no_finding(tmp_path):
+    k = _bundle_30(tmp_path)
+    (k / "base" / "ext").mkdir()
+    (k / "base" / "ext" / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# Ext\n', encoding="utf-8")
+    _plant_unreadable(k / "base" / "ext" / "bad.md", "latin1")
+    (k / "base" / "notes").mkdir()
+    (k / "base" / "notes" / "plain.md").write_text("Plain notes.\n", encoding="utf-8")
+    _plant_unreadable(k / "base" / "notes" / "loop.md", "loop")
+    rep, _, _ = lint(k)
+    assert rep.items == []
+    assert [n.split(":")[0] for n in rep.notices] == ["nested bundle base/ext/ skipped", "base/notes/ is not OKF"]
+
+
+def test_the_standard_holds_rule_1_and_the_file_unreadable_row():
+    import pytest
+
+    std = Path(__file__).resolve().parent.parent / "references" / "OKF-STANDARD.md"
+    if not std.is_file():
+        pytest.skip("okf-standard/references/OKF-STANDARD.md not beside this script")
+    s7 = std.read_text(encoding="utf-8").split("\n## 7.", 1)[1]
+    rule1 = next(line for line in s7.splitlines() if line.startswith("1. "))
+    assert "UTF-8" in rule1 and "`FILE_UNREADABLE`" in rule1
+    row = next(line for line in s7.splitlines() if line.startswith("| `FILE_UNREADABLE` |"))
+    assert row.split("|")[1:4] == [" `FILE_UNREADABLE` ", " error ", " `spec` "]
 
 
 if __name__ == "__main__":

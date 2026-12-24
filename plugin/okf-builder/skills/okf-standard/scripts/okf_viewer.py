@@ -17,7 +17,9 @@ Usage:
 - Reads the bundle as okf-lint does (scan_bundle): the paths .okfignore matches, projections/ and nested bundles are
   left out, the nested bundles named on one NOTICE line. Each Markdown file with a frontmatter is one concept, but
   each index.md and log.md; fragments, project.md, base/profile.md and the Conflict Log included. A frontmatter that
-  cannot be parsed (lint's BAD_YAML) is left out and named on one NOTICE line.
+  cannot be parsed (lint's BAD_YAML) is left out and named on one NOTICE line. A file that cannot be read (a
+  symbolic-link loop, a symbolic link to nothing, not UTF-8: lint's FILE_UNREADABLE) is left out and named with its
+  reason on one NOTICE line on stderr.
 - Each concept: path (bundle path), type, title, description, status, decision_status, question_status,
   distillation_status, owner, generated_by, generated_at, verified_by, verified_at (the last entry when verified is
   a list), stale_after, supersedes, superseded_by, tags, layer (base, fragments or root), frontmatter (the raw YAML between
@@ -198,9 +200,12 @@ def body_of(text: str) -> str:
 
 def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list[str], list[str], str]:
     """The concepts of the bundle, sorted by path; the bundle paths of the default round; the files whose frontmatter
-    cannot be parsed (lint's BAD_YAML), which are left out; the bundle's name."""
+    cannot be parsed (lint's BAD_YAML), which are left out; the bundle's name. A file that cannot be read (lint's
+    FILE_UNREADABLE, sc.unreadable) is left out too."""
     docs, bad, name = [], [], root.name
     for d in sc.docs:
+        if d.unreadable is not None:
+            continue
         if d.path.name in ("index.md", "log.md") or not d.has_fm_block:
             continue
         if not isinstance(d.frontmatter, dict):
@@ -414,6 +419,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.paths and not args.round:
         return fail("--paths needs --round")
     sc = scan_bundle(root)
+    for d in sc.docs:
+        if d.unreadable is not None:
+            sys.stderr.write(f"NOTICE {d.rel} cannot be read ({d.unreadable}), left out\n")
     rep = Report()
     check_secrets(sc.docs, rep)
     leaks = [i for i in rep.items if i["code"] == "SECRET_IN_BUNDLE"]
@@ -1065,6 +1073,26 @@ def unguarded_commits(page: str) -> list[str]:
             if not (re.match(r"\s*\?", after) or value or inside):
                 out.append(line.strip())
     return out
+
+
+
+def test_an_unreadable_file_is_left_out_of_the_page_and_named_on_stderr(tmp_path, capsys):
+    from okf_lint import _plant_unreadable
+
+    got = {}
+    for rel, how, reason in (("base/terms/bad.md", "latin1", "not UTF-8"),
+                             ("base/terms/loop.md", "loop", "a symbolic-link loop"),
+                             ("base/terms/gone.md", "dangling", "a symbolic link to nothing")):
+        (d := tmp_path / how).mkdir()
+        b = _bundle(d)
+        assert _run(b, d / "clean") == 0
+        clean = sorted(_by_path(d / "clean"))
+        _plant_unreadable(b / rel, how)
+        capsys.readouterr()
+        code = _run(b, d / "out")
+        err = [line for line in capsys.readouterr().err.splitlines() if rel in line]
+        got[rel] = (code, len(err), reason in "".join(err), sorted(_by_path(d / "out")) == clean)
+    assert got == {rel: (0, 1, True, True) for rel in got}
 
 
 if __name__ == "__main__":

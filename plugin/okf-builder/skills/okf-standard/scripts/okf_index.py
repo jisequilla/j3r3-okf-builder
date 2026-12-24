@@ -40,6 +40,10 @@ Usage:
   to index (no Markdown file lint reads, no nested bundle: holds_content), exits 2 naming it and
   writes nothing.
 - --check: writes nothing; exit 1 if any index.md would change.
+- A Markdown file that cannot be read (a symbolic-link loop, a symbolic link to nothing, not UTF-8: lint's
+  FILE_UNREADABLE) is left out of every index.md and named with its reason on one stderr line; an index.md that
+  cannot be read is not rewritten. A root index.md that cannot be read exits 2 and writes nothing: its okf_version
+  and okf_profile decide every index.md.
 """
 from __future__ import annotations
 
@@ -57,6 +61,8 @@ from okf_common import (  # noqa: E402
     Scan,
     find_bundle,
     load_doc,
+    read_text,
+    resolved,
     root_frontmatter,
     scan_bundle,
     split_frontmatter,
@@ -121,8 +127,9 @@ def dir_description(d: Path, rel: str | None = None, types: dict | None = None) 
     else the description of the type that declares rel as its directory (types: type_dirs); else DIR_DESCRIPTIONS by
     name; else "Concepts in <name>."."""
     idx = d / "index.md"
-    if idx.exists():
-        _, body = split_frontmatter(idx.read_text(encoding="utf-8"))
+    text = read_text(idx)[0] if idx.exists() else None
+    if text is not None:
+        _, body = split_frontmatter(text)
         m = re.search(r"^>[ \t]*(.+)$", body, re.M)  # optional descriptive blockquote
         if m:
             return m.group(1).strip()
@@ -135,9 +142,9 @@ def dir_description(d: Path, rel: str | None = None, types: dict | None = None) 
 
 
 def existing_root_fm_and_notes(idx: Path) -> tuple[str, str]:
-    if not idx.exists():
+    text = read_text(idx)[0] if idx.exists() else None
+    if text is None:
         return "", ""
-    text = idx.read_text(encoding="utf-8")
     raw, body = split_frontmatter(text)
     fm = f"---\n{raw}\n---\n\n" if raw is not None else ""
     notes = ""
@@ -148,7 +155,15 @@ def existing_root_fm_and_notes(idx: Path) -> tuple[str, str]:
 
 
 def _rel(bundle: Path, p: Path) -> str:
-    return p.resolve().relative_to(bundle.resolve()).as_posix()
+    return resolved(p).relative_to(bundle.resolve()).as_posix()
+
+
+def _as_written(bundle: Path, p: Path) -> str | None:
+    """The bundle-relative path of p without following its symbolic links, None when p is not written under bundle."""
+    try:
+        return p.relative_to(bundle).as_posix()
+    except ValueError:
+        return None
 
 
 def hidden(rel: str) -> bool:
@@ -158,7 +173,7 @@ def hidden(rel: str) -> bool:
 
 def left_out(bundle: Path, sc: Scan, p: Path) -> str | None:
     """Why p is not part of the bundle ('.okfignore', 'nested bundle', 'hidden', 'not OKF', 'inside the non-OKF
-    directory <d>'), or None. What lies below an ignored directory or a nested bundle is left out with it, a file with
+    directory <d>', 'cannot be read'), or None. What lies below an ignored directory or a nested bundle is left out with it, a file with
     its non-OKF directory, and a directory with a hidden segment (lint's scan never walks into one); a directory below
     a non-OKF directory, and every file in it, is left out with that directory too."""
     rel = _rel(bundle, p)
@@ -169,6 +184,8 @@ def left_out(bundle: Path, sc: Scan, p: Path) -> str | None:
         return ".okfignore"
     if any(as_dir.startswith(n) for n in sc.nested):
         return "nested bundle"
+    if rel in sc.unreadable or _as_written(bundle, p) in sc.unreadable:
+        return "cannot be read"
     if p.is_dir() and hidden(rel):
         return "hidden"
     home = rel.rpartition("/")[0] + "/" if p.is_file() else as_dir
@@ -336,14 +353,22 @@ def dir_targets(bundle: Path, sc: Scan, d: Path) -> list[Path]:
 
 
 def regenerate(bundle: Path, targets: list[Path], check: bool = False) -> int:
-    """Write (or, with check, report) each out-of-date index.md of `targets`; return how many differ."""
+    """Write (or, with check, report) each out-of-date index.md of `targets`; return how many differ. A Markdown file
+    the scan cannot read is left out, named with its reason on one stderr line, and an index.md that cannot be read is
+    neither rewritten nor checked."""
     changed = 0
     sc = scan_bundle(bundle)
+    for d in sc.docs:
+        if d.unreadable is not None:
+            print(f"WARNING: {d.rel} cannot be read ({d.unreadable}): left out; fix it, remove it or list it in "
+                  ".okfignore", file=sys.stderr)
     profs = profiles_of(bundle)
     kinds, types = kind_dirs(bundle, sc, profs), type_dirs(profs[0])
     for d in targets:
-        new = build_index(bundle, d, sc, kinds, types, profs[0])
         idx = d / "index.md"
+        if _as_written(bundle, idx) in sc.unreadable:
+            continue
+        new = build_index(bundle, d, sc, kinds, types, profs[0])
         old = idx.read_text(encoding="utf-8") if idx.exists() else None
         if old != new:
             changed += 1
@@ -367,6 +392,12 @@ def main(argv=None) -> int:
     bundle = Path(args.bundle).resolve() if args.bundle else find_bundle()
     if bundle is None:
         print("ERROR: bundle not found (knowledge/index.md). Pass its path.", file=sys.stderr)
+        return 2
+    root_index = bundle / "index.md"
+    problem = read_text(root_index)[1] if root_index.is_symlink() or root_index.exists() else None
+    if problem is not None:
+        print(f"ERROR: index.md cannot be read ({problem}): its okf_version and okf_profile decide every index.md; "
+              "fix it, then run okf_index.py again; nothing written", file=sys.stderr)
         return 2
 
     if args.dir:
@@ -1007,6 +1038,43 @@ def test_an_index_written_by_the_grouping_on_the_type_as_written_is_out_of_date(
     capsys.readouterr()
     assert main([str(k), "--check"]) == 1
     assert capsys.readouterr().out.splitlines() == ["OUT OF DATE base/decisions/standard/index.md", "1 index.md out of date"]
+
+
+
+def test_an_unreadable_file_is_left_out_of_the_indexes_and_named_on_stderr(tmp_path, capsys):
+    from okf_lint import _plant_unreadable
+
+    got, want = {}, {}
+    for rel, how, reason in (("base/decisions/bad.md", "latin1", "not UTF-8 (byte 0xe9 at offset 0)"),
+                             ("base/decisions/loop.md", "loop", "a symbolic-link loop"),
+                             ("base/decisions/gone.md", "dangling", "a symbolic link to nothing")):
+        (d := tmp_path / how).mkdir()
+        k = _bundle_30(d)
+        assert main([str(k)]) == 0
+        indexes = {p: p.read_bytes() for p in sorted(k.rglob("index.md"))}
+        _plant_unreadable(k / rel, how)
+        capsys.readouterr()
+        code = main([str(k)])
+        err = capsys.readouterr().err.splitlines()
+        got[rel] = (code, err, {p: p.read_bytes() for p in sorted(k.rglob("index.md"))} == indexes)
+        want[rel] = (0, [f"WARNING: {rel} cannot be read ({reason}): left out; fix it, remove it or list it in "
+                         ".okfignore"], True)
+    assert got == want
+
+
+def test_an_unreadable_index_md_is_not_rewritten_and_an_unreadable_root_index_stops(tmp_path, capsys):
+    from okf_lint import _plant_unreadable
+
+    k = _bundle_30(tmp_path)
+    assert main([str(k)]) == 0
+    _plant_unreadable(k / "base" / "decisions" / "index.md", "dangling")
+    assert main([str(k)]) == 0
+    assert (k / "base" / "decisions" / "index.md").is_symlink() and not (k / "base" / "decisions" / "nowhere.md").exists()
+    _plant_unreadable(k / "index.md", "latin1")
+    capsys.readouterr()
+    assert main([str(k)]) == 2
+    assert (k / "index.md").read_bytes() == b"\xe9t\xe9\n"
+    assert capsys.readouterr().err.startswith("ERROR: index.md cannot be read (not UTF-8")
 
 
 if __name__ == "__main__":

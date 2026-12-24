@@ -6,6 +6,7 @@ Requires PyYAML. The entry scripts declare it in PEP 723 metadata, so
 from __future__ import annotations
 
 import bisect
+import errno
 import os
 import re
 import string
@@ -64,6 +65,7 @@ class Doc:
     body: str
     fm_error: str | None = None
     has_fm_block: bool = False
+    unreadable: str | None = None  # why the file cannot be read as UTF-8 (read_problem); frontmatter and body are empty
 
     @property
     def is_reserved(self) -> bool:
@@ -86,10 +88,41 @@ def split_frontmatter(text: str) -> tuple[str | None, str]:
     return None, text
 
 
+def read_problem(path: Path, e: Exception) -> str:
+    """Why reading path as UTF-8 raised e, in words that never hold the path: a symbolic-link loop, a symbolic link to
+    nothing, not UTF-8, or the system's reason."""
+    if isinstance(e, UnicodeDecodeError):
+        return f"not UTF-8 (byte {e.object[e.start]:#04x} at offset {e.start})"
+    if getattr(e, "errno", None) == errno.ELOOP:
+        return "a symbolic-link loop"
+    if path.is_symlink() and isinstance(e, FileNotFoundError):
+        return "a symbolic link to nothing"
+    return getattr(e, "strerror", None) or type(e).__name__
+
+
+def read_text(path: Path) -> tuple[str | None, str | None]:
+    """(the text of path read as UTF-8, None) or (None, read_problem) when it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8"), None
+    except (OSError, UnicodeDecodeError) as e:
+        return None, read_problem(path, e)
+
+
+def resolved(path: Path) -> Path:
+    """path.resolve(), or, for a path whose symbolic links loop (RuntimeError on Python 3.12), its directory resolved
+    with its own name: a key that never raises."""
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return path.parent.resolve() / path.name
+
+
 def load_doc(bundle: Path, path: Path) -> Doc:
-    text = path.read_text(encoding="utf-8")
-    raw, body = split_frontmatter(text)
     rel = path.relative_to(bundle).as_posix()
+    text, problem = read_text(path)
+    if text is None:
+        return Doc(path, rel, None, "", unreadable=problem)
+    raw, body = split_frontmatter(text)
     if raw is None:
         return Doc(path, rel, None, body, None, False)
     try:
@@ -195,11 +228,12 @@ class Scan:
     nested: list[str] = field(default_factory=list)  # directories whose index.md declares okf_version, with '/'
     reserved: list[str] = field(default_factory=list)  # paths .okfignore matches but cannot exclude (reserved_path)
     not_okf: list[tuple[str, int]] = field(default_factory=list)  # (directory with '/', its Markdown files)
+    unreadable: list[str] = field(default_factory=list)  # paths of docs that cannot be read (Doc.unreadable)
 
     def excluded(self, bundle: Path) -> set[Path]:
         """The resolved paths left out: the ignored files and directories, the nested bundles, the non-OKF directories."""
         rels = [*self.ignored, *self.nested, *(d for d, _ in self.not_okf)]
-        return {(bundle / r.rstrip("/")).resolve() for r in rels}
+        return {resolved(bundle / r.rstrip("/")) for r in rels}
 
 
 PROFILE_REL = f"{BASE_DIR}/profile.md"
@@ -218,7 +252,8 @@ def scan_bundle(bundle: Path) -> Scan:
     its own okf_version, skipped as a whole), and a non-OKF directory (one that is not the root nor a root layer,
     has no index.md, and whose Markdown files all lack OKF frontmatter: okf_shaped). A directory that mixes OKF
     documents and plain files keeps every file. A match of .okfignore on a reserved_path, or on base/ while it
-    holds base/profile.md, is not excluded: it is read as usual and listed under reserved."""
+    holds base/profile.md, is not excluded: it is read as usual and listed under reserved. A document that cannot be
+    read (Doc.unreadable) stays in docs and is listed under unreadable."""
     ign = OkfIgnore.load(bundle)
     sc = Scan([])
     for root, dirs, files in os.walk(bundle):
@@ -254,6 +289,7 @@ def scan_bundle(bundle: Path) -> Scan:
             sc.not_okf.append((prefix, len(found)))
             continue
         sc.docs += found
+        sc.unreadable += [d.rel for d in found if d.unreadable is not None]
     return sc
 
 
@@ -611,8 +647,8 @@ def resolve_link(bundle: Path, doc: Doc, target: str) -> Path | None:
     if not target:
         return None
     if target.startswith("/"):
-        return (bundle / target.lstrip("/")).resolve()
-    return (doc.path.parent / target).resolve()
+        return resolved(bundle / target.lstrip("/"))
+    return resolved(doc.path.parent / target)
 
 
 def now_iso() -> str:
@@ -671,7 +707,8 @@ def _root_key(bundle: Path, key: str) -> str | None:
     idx = bundle / "index.md"
     if not idx.exists():
         return None
-    raw, _ = split_frontmatter(idx.read_text(encoding="utf-8"))
+    text, _ = read_text(idx)
+    raw, _ = split_frontmatter(text or "")
     if raw is None:
         return None
     try:
@@ -682,11 +719,12 @@ def _root_key(bundle: Path, key: str) -> str | None:
 
 
 def root_frontmatter(bundle: Path) -> dict:
-    """The frontmatter of the bundle's root index.md, or {} when it has none or it cannot be parsed."""
+    """The frontmatter of the bundle's root index.md, or {} when it has none or it cannot be read or parsed."""
     idx = bundle / "index.md"
     if not idx.is_file():
         return {}
-    raw, _ = split_frontmatter(idx.read_text(encoding="utf-8"))
+    text, _ = read_text(idx)
+    raw, _ = split_frontmatter(text or "")
     if raw is None:
         return {}
     try:
