@@ -201,11 +201,9 @@ def body_of(text: str) -> str:
 def build(root: Path, sc: Scan, prof: Resolved | None) -> tuple[list[dict], list[str], list[str], str]:
     """The concepts of the bundle, sorted by path; the bundle paths of the default round; the files whose frontmatter
     cannot be parsed (lint's BAD_YAML), which are left out; the bundle's name. A file that cannot be read (lint's
-    FILE_UNREADABLE, sc.unreadable) is left out too."""
+    FILE_UNREADABLE) has no frontmatter block, so it is left out too."""
     docs, bad, name = [], [], root.name
     for d in sc.docs:
-        if d.unreadable is not None:
-            continue
         if d.path.name in ("index.md", "log.md") or not d.has_fm_block:
             continue
         if not isinstance(d.frontmatter, dict):

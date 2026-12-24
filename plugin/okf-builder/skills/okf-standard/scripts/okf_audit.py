@@ -61,6 +61,7 @@ from okf_common import (  # noqa: E402
     OkfIgnore,
     find_bundle,
     parse_yaml,
+    read_text,
     reserved_path,
     scan_bundle,
     root_frontmatter,
@@ -225,8 +226,9 @@ def log_entries(text: str) -> list[tuple[str, str]]:
 
 
 def disk_log(bundle: Path, rel: str = "log.md") -> str:
+    """The log.md at rel as it is on disk; empty when it is missing or cannot be read (the stderr NOTICE names it)."""
     log = bundle / rel
-    return log.read_text(encoding="utf-8") if log.is_file() else ""
+    return (read_text(log)[0] or "") if log.is_file() else ""
 
 
 def added_log_entries(bundle: Path, sha: str, rel: str = "log.md") -> list[str]:
@@ -851,7 +853,8 @@ def test_an_unreadable_file_is_left_out_and_named_on_stderr(tmp_path, capsys):
     expected = _codes(audit(k, first))
     got = {}
     for rel, how, reason in (("base/domain/bad.md", "latin1", "not UTF-8"), ("loop.md", "loop", "a symbolic-link loop"),
-                             ("gone.md", "dangling", "a symbolic link to nothing")):
+                             ("gone.md", "dangling", "a symbolic link to nothing"), ("base/domain/log.md", "latin1",
+                                                                                     "not UTF-8")):
         _plant_unreadable(k / rel, how)
         capsys.readouterr()
         code = main([str(k), "--since", first, "--json"])
