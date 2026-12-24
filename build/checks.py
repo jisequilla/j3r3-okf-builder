@@ -1141,7 +1141,10 @@ DESTINATION_PROFILE = ("Read the Domain Profile in force on the bundle chosen, o
                        "(OKF-STANDARD §2.2).")
 # A log step names the log.md of the bundle chosen, never this one
 DESTINATION_NO_LOG = "knowledge/log.md"
-# The four log steps, each with the text it had when it named knowledge/log.md (the planted reverts)
+# The skills none of whose log steps names DESTINATION_NO_LOG: the three above, and okf-review, which names the log.md
+# of the bundle under review
+DESTINATION_NO_LOG_SKILLS = (*DESTINATION_FIXED, "okf-review")
+# The log steps, each with the text it had when it named knowledge/log.md (the planted reverts)
 DESTINATION_LOGS = {
     "okf-fragment step 7": ("okf-fragment", "to the `log.md` of the bundle chosen in step 1 under",
                             "to `knowledge/log.md` under"),
@@ -1152,17 +1155,23 @@ DESTINATION_LOGS = {
                            "add an entry to `knowledge/log.md` under"),
     "okf-distill step 9": ("okf-distill", "in the `log.md` of the bundle that holds the fragment (and",
                            "in `knowledge/log.md` (and"),
+    "okf-review step 2": ("okf-review", "recorded in the `log.md` of the bundle under review (the latest",
+                          "recorded in `knowledge/log.md` (the latest"),
+    "okf-review step 9": ("okf-review", "to the `log.md` of the bundle under review under today's date",
+                          "to `knowledge/log.md` under today's date"),
+    "okf-review Audit mode step 6": ("okf-review", "in the `log.md` of the bundle under review, in this form",
+                                     "in `knowledge/log.md`, in this form"),
 }
 
 
 def _destination_wrong(skills: dict[str, str]) -> list[str]:
-    """What the three skills lack: each fixed sentence once, DESTINATION_PROFILE once in each, no DESTINATION_NO_LOG,
-    and a line of okf-fragment's step 1 naming every word of DESTINATION_READ."""
+    """What the three skills lack: each fixed sentence once, DESTINATION_PROFILE once in each, no DESTINATION_NO_LOG
+    in them or in okf-review, and a line of okf-fragment's step 1 naming every word of DESTINATION_READ."""
     wrong = [f"{skill} holds {s[:40]!r}… {skills[skill].count(s)} times, not once"
              for skill, fixed in DESTINATION_FIXED.items() for s in fixed if skills[skill].count(s) != 1]
     wrong += [f"{skill} holds the Domain Profile sentence {skills[skill].count(DESTINATION_PROFILE)} times, not once"
               for skill in DESTINATION_FIXED if skills[skill].count(DESTINATION_PROFILE) != 1]
-    wrong += [f"{skill} names {DESTINATION_NO_LOG}" for skill in DESTINATION_FIXED
+    wrong += [f"{skill} names {DESTINATION_NO_LOG}" for skill in DESTINATION_NO_LOG_SKILLS
               if DESTINATION_NO_LOG in skills[skill]]
     step1 = re.search(r"^1\. \*\*Find the bundle\*\*.*?(?=^2\. )", skills["okf-fragment"], re.S | re.M)
     if not step1 or not any(all(w in ln for w in DESTINATION_READ) for ln in step1.group(0).splitlines()):
@@ -1173,7 +1182,7 @@ def _destination_wrong(skills: dict[str, str]) -> list[str]:
 def fragment_destination(tmp: Path) -> None:
     """okf-fragment, okf-distill and okf-capture settle a fragment's bundle (ADR-0044): their five fixed sentences once
     each, the sentence reading the Domain Profile in force on the bundle chosen (OKF-STANDARD §2.2) once in each and
-    no knowledge/log.md in any, in the source, the Copilot pack, the Cowork package and the agent package, okf-fragment
+    no knowledge/log.md in any nor in okf-review, in the source, the Copilot pack, the Cowork package and the agent package, okf-fragment
     step 1 reading the open instances from okf_lint.py --json's instances and state, and the agent naming ADR-0044 in
     its source and its M365 instructions; each check failing on its planted bug (reads the m365 and copilot steps' output)"""
     places = {"source": PLUGIN / "skills",
@@ -1181,14 +1190,14 @@ def fragment_destination(tmp: Path) -> None:
               "Cowork package": M365,
               "agent package": Path("dist/m365/agent-package/skills")}
     for where, root in places.items():
-        wrong = _destination_wrong({skill: text(root / skill / "SKILL.md") for skill in DESTINATION_FIXED})
+        wrong = _destination_wrong({skill: text(root / skill / "SKILL.md") for skill in DESTINATION_NO_LOG_SKILLS})
         expect(not wrong, f"in the {where}: {'; '.join(wrong)}")
     n = sum(len(f) for f in DESTINATION_FIXED.values())
     print(f"the {n} destination sentences occur once each, the Domain Profile sentence once in each of the three "
-          f"skills, none names {DESTINATION_NO_LOG}, and okf-fragment step 1 reads `instances` and `state` from "
+          f"skills, none of them nor okf-review names {DESTINATION_NO_LOG}, and okf-fragment step 1 reads `instances` and `state` from "
           f"okf_lint.py --json, in the {', '.join(places)}")
 
-    source = {skill: text(places["source"] / skill / "SKILL.md") for skill in DESTINATION_FIXED}
+    source = {skill: text(places["source"] / skill / "SKILL.md") for skill in DESTINATION_NO_LOG_SKILLS}
     plants = {}
     for skill, fixed in DESTINATION_FIXED.items():
         for i, s in enumerate(fixed, 1):
@@ -1206,6 +1215,7 @@ def fragment_destination(tmp: Path) -> None:
     for name, (skill, now, before) in DESTINATION_LOGS.items():
         expect(source[skill].count(now) == 1, f"{name} does not read {now!r} once")
         plants[f"{name} back to {DESTINATION_NO_LOG}"] = dict(source, **{skill: source[skill].replace(now, before, 1)})
+    expect(not _destination_wrong(source), "the destination check fails on the source itself")
     missed = [name for name, skills in plants.items() if not _destination_wrong(skills)]
     expect(not missed, f"the destination check misses: {missed}")
     print(f"the destination check fails on each of the {n} sentences removed and reworded, on the Domain Profile "
@@ -1232,9 +1242,20 @@ PERSON_ID = ("The id of the person at the keyboard (ADR-0045): propose a `human:
              "before anything is written with it, once per session, and no `human:` id or placeholder is written before "
              "that.")
 PERSON_SKILLS = ("okf-init", "okf-fragment", "okf-capture", "okf-distill", "okf-review")
-# The texts the rule replaced, which must be absent: okf-init's own derivation and okf-review's bare question
-PERSON_GONE = {"okf-init": "user.email` before the `@`; confirm", "okf-review": "(ask for it)"}
-# The three lines that held a PERSON_GONE text, each with the text it had before (the planted reverts)
+# The sentence okf-standard holds once: who signs the content the plugin writes (ADR-0045 point 5)
+PERSON_SIGN = ("When this plugin writes content it synthesizes itself, the actor in `generated.by` is "
+               "`okf-builder/<model>`; content the person supplies or dictates is signed with the `human:<id>` they "
+               "confirmed (ADR-0045).")
+# The sentence okf-distill's Closing mode holds once, before its step 2 writes anything: no closing without the id the
+# person confirmed, which okf_close.py --by needs
+PERSON_CLOSE = ("Closing needs the id the person confirmed (*The person at the keyboard* above): when they confirmed "
+                "none, say that a closing is recorded under the id of the person who approves it, and do not run "
+                "`okf_close.py`.")
+# The texts the rule replaced, which must be absent: okf-init's own derivation, okf-review's bare question and
+# okf-standard's one actor for all the content the plugin writes
+PERSON_GONE = {"okf-init": "user.email` before the `@`; confirm", "okf-review": "(ask for it)",
+               "okf-standard": "When this plugin writes content, it uses"}
+# The lines that held a PERSON_GONE text, each with the text it had before (the planted reverts)
 PERSON_REVERTS = {
     "okf-init step 2 actor": ("okf-init", "`actor`: the person's `human:<id>`, as *The person at the keyboard* above "
                               "says, confirmed before the script runs.",
@@ -1244,34 +1265,69 @@ PERSON_REVERTS = {
                           "as the person's `human:<id>` (ask for it)."),
     "okf-review Audit mode step 6": ("okf-review", "with the person's `human:<id>` (*The person at the keyboard* "
                                      "above):", "with the person's `human:<id>` (ask for it):"),
+    "okf-standard Actors line": ("okf-standard", PERSON_SIGN + " **Never** invent",
+                                 "When this plugin writes content, it uses `okf-builder/<model>` as the actor in "
+                                 "`generated.by`; **never** invent"),
 }
+CLOSING_SECTION = re.compile(r"^## Closing mode\n.*?(?=^## |\Z)", re.M | re.S)
 
 
-def _person_wrong(skills: dict[str, str]) -> list[str]:
-    """What the five skills lack: PERSON_ID once in each, and no PERSON_GONE text in its skill."""
+def _person_wrong(skills: dict[str, str], closing: bool) -> list[str]:
+    """What the five skills lack: PERSON_ID once in each, and no PERSON_GONE text in its skill; okf-standard, where
+    given, PERSON_SIGN once; okf-distill, when it carries its Closing mode, PERSON_CLOSE once, in that section before
+    its step 2."""
     wrong = [f"{skill} holds the person's id sentence {skills[skill].count(PERSON_ID)} times, not once"
              for skill in PERSON_SKILLS if skills[skill].count(PERSON_ID) != 1]
-    wrong += [f"{skill} holds {gone!r}" for skill, gone in PERSON_GONE.items() if gone in skills[skill]]
+    wrong += [f"{skill} holds {gone!r}" for skill, gone in PERSON_GONE.items() if skill in skills and gone in skills[skill]]
+    if "okf-standard" in skills and skills["okf-standard"].count(PERSON_SIGN) != 1:
+        wrong.append(f"okf-standard holds the signing sentence {skills['okf-standard'].count(PERSON_SIGN)} times, not once")
+    if closing:
+        n = skills["okf-distill"].count(PERSON_CLOSE)
+        section = CLOSING_SECTION.search(skills["okf-distill"])
+        before_step2 = section.group(0).split("\n2. **Loose ends**")[0] if section else ""
+        if n != 1:
+            wrong.append(f"okf-distill holds the closing sentence {n} times, not once")
+        elif PERSON_CLOSE not in before_step2:
+            wrong.append("okf-distill holds the closing sentence outside its Closing mode before step 2")
     return wrong
 
 
 def person_id(tmp: Path) -> None:
     """okf-init, okf-fragment, okf-capture, okf-distill and okf-review get the id of the person at the keyboard by one
     rule (ADR-0045): its sentence once in each, okf-init without its e-mail derivation and okf-review without '(ask for
-    it)', in the source, the Copilot pack, the Cowork package and the agent package; each check failing on its planted
-    bug (reads the m365 and copilot steps' output)"""
-    places = {"source": PLUGIN / "skills",
-              "Copilot pack": Path("dist/copilot/.github/skills"),
-              "Cowork package": M365,
-              "agent package": Path("dist/m365/agent-package/skills")}
-    for where, root in places.items():
-        wrong = _person_wrong({skill: text(root / skill / "SKILL.md") for skill in PERSON_SKILLS})
+    it)', in the source, the Copilot pack, the Cowork package and the agent package; okf-standard's signing sentence
+    once and its old actor line gone, where okf-standard is exported (not the agent package); okf-distill's closing
+    sentence once in its Closing mode before step 2, where that section is exported (the source and the Copilot pack);
+    each check failing on its planted bug (reads the m365 and copilot steps' output)"""
+    # Each place: its root, whether it carries okf-standard, whether its okf-distill carries Closing mode
+    places = {"source": (PLUGIN / "skills", True, True),
+              "Copilot pack": (Path("dist/copilot/.github/skills"), True, True),
+              "Cowork package": (M365, True, False),
+              "agent package": (Path("dist/m365/agent-package/skills"), False, False)}
+    for where, (root, standard, closing) in places.items():
+        names = PERSON_SKILLS + (("okf-standard",) if standard else ())
+        wrong = _person_wrong({skill: text(root / skill / "SKILL.md") for skill in names}, closing)
         expect(not wrong, f"in the {where}: {'; '.join(wrong)}")
     print(f"the person's id sentence occurs once in each of the {len(PERSON_SKILLS)} skills, okf-init holds no "
-          f"{PERSON_GONE['okf-init']!r} and okf-review no {PERSON_GONE['okf-review']!r}, in the {', '.join(places)}")
+          f"{PERSON_GONE['okf-init']!r} and okf-review no {PERSON_GONE['okf-review']!r}, in the {', '.join(places)}; "
+          f"okf-standard's signing sentence once and no {PERSON_GONE['okf-standard']!r}, in the "
+          f"{', '.join(w for w, (_, s, _) in places.items() if s)}; okf-distill's closing sentence once in its Closing "
+          f"mode before step 2, in the {', '.join(w for w, (_, _, c) in places.items() if c)}")
 
-    source = {skill: text(places["source"] / skill / "SKILL.md") for skill in PERSON_SKILLS}
+    source = {skill: text(places["source"][0] / skill / "SKILL.md") for skill in PERSON_SKILLS + ("okf-standard",)}
     plants = {}
+    for skill, sentence, finding in (("okf-standard", PERSON_SIGN, "okf-standard holds the signing sentence 0 times"),
+                                     ("okf-distill", PERSON_CLOSE, "okf-distill holds the closing sentence 0 times")):
+        plants[f"{skill} {finding.split()[3]} sentence removed"] = (
+            dict(source, **{skill: source[skill].replace(sentence, "", 1)}), finding)
+        plants[f"{skill} {finding.split()[3]} sentence reworded"] = (
+            dict(source, **{skill: source[skill].replace(sentence, sentence.replace(" ", "  ", 1), 1)}), finding)
+    step7 = "7. **Close**: run `uv run"
+    expect(source["okf-distill"].count(step7) == 1, f"okf-distill does not read {step7!r} once")
+    plants["okf-distill closing sentence moved to step 7"] = (
+        dict(source, **{"okf-distill": source["okf-distill"].replace(PERSON_CLOSE, "", 1).replace(
+            step7, f"7. **Close**: {PERSON_CLOSE} Run `uv run", 1)}),
+        "okf-distill holds the closing sentence outside its Closing mode before step 2")
     for skill in PERSON_SKILLS:
         plants[f"{skill} sentence removed"] = (dict(source, **{skill: source[skill].replace(PERSON_ID, "", 1)}),
                                                f"{skill} holds the person's id sentence 0 times")
@@ -1282,11 +1338,14 @@ def person_id(tmp: Path) -> None:
         expect(source[skill].count(now) == 1, f"{name} does not read {now!r} once")
         plants[f"{name} reverted"] = (dict(source, **{skill: source[skill].replace(now, before, 1)}),
                                       f"{skill} holds {PERSON_GONE[skill]!r}")
+    expect(not _person_wrong(source, True), "the person's id check fails on the source itself")
     missed = [name for name, (skills, finding) in plants.items()
-              if not any(w.startswith(finding) for w in _person_wrong(skills))]
+              if not any(w.startswith(finding) for w in _person_wrong(skills, True))]
     expect(not missed, f"the person's id check misses: {missed}")
     print(f"the person's id check fails on the sentence removed and reworded in each of the {len(PERSON_SKILLS)} "
-          f"skills and on each of the {len(PERSON_REVERTS)} lines reverted, each with its own finding")
+          f"skills, on okf-standard's signing sentence and okf-distill's closing sentence removed and reworded, on "
+          f"the closing sentence moved to step 7, and on each of the {len(PERSON_REVERTS)} lines reverted, each with "
+          f"its own finding")
 
 
 def bundles(tmp: Path) -> None:
