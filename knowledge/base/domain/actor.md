@@ -5,7 +5,7 @@ description: "Identifier of who produced or verified content: human:<id>, proces
 tags: [domain, glossary, okf]
 status: stable
 generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-06T09:43:14Z }
-verified: [{ by: human:jisequilla, at: 2026-11-09T10:55:23Z }, { by: human:jisequilla, at: 2026-12-06T09:44:16Z }]
+verified: [{ by: human:jisequilla, at: 2026-11-09T10:55:23Z }, { by: human:jisequilla, at: 2026-12-24T13:22:58Z }]
 ---
 
 # Definition
