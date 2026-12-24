@@ -17,6 +17,8 @@ Usage:
   with its path from the parent (from_parent) and the parent concept at the same path, the open questions and the
   open or proposed conflicts of its Conflict Log. Exit 0 when nothing blocks, 1 when something does, 2 on a bad
   argument.
+- A Markdown file of the instance or of its parent that cannot be read (a symbolic-link loop, a symbolic link to
+  nothing, not UTF-8: lint's FILE_UNREADABLE) stops either mode with exit 2, one ERROR line per file, nothing written.
 - Sorting each concept (promote, conflict or stays) is the person's and the agent's, never this script's: okf-distill's
   Closing mode proposes it, the person approves it and the agent applies it in the parent, with the closing fragment
   in the parent's fragments/.
@@ -106,10 +108,17 @@ class Bundle:
         return next((d for d in self.docs if not d.is_reserved and self.type_of(d) == "Conflict Log"), None)
 
 
+class Unreadable(Exception):
+    """A bundle the closing reads holds Markdown files that cannot be read: (bundle root, the docs)."""
+
+
 def load_bundle(root: Path) -> Bundle:
-    """The bundle as lint reads it: its scan and the Domain Profile in force (the tree's, for an instance)."""
+    """The bundle as lint reads it: its scan and the Domain Profile in force (the tree's, for an instance). Raises
+    Unreadable when the scan holds a file that cannot be read."""
     tree = find_tree(root, Report())
     sc = scan_bundle(root)
+    if sc.unreadable:
+        raise Unreadable(root, [d for d in sc.docs if d.unreadable is not None])
     prof = profile_structure(root, sc.docs, tree.domain if tree is not None else None)[0]
     return Bundle(root, root_frontmatter(root), prof, sc.docs, sc.nested)
 
@@ -553,7 +562,10 @@ def main(argv=None) -> int:
     if not args.apply:
         if args.fragment or args.by or args.actor or args.carry or args.at or args.dry_run:
             ap.error("--fragment, --by, --actor, --carry, --at and --dry-run go with --apply")
-        rep = report(args.instance)
+        try:
+            rep = report(args.instance)
+        except Unreadable as e:
+            return unreadable_exit(*e.args)
         if args.json:
             print(json.dumps(rep, ensure_ascii=False, indent=2))
         else:
@@ -569,7 +581,17 @@ def main(argv=None) -> int:
     args.at = args.at or now_iso()
     if not is_iso(args.at):
         ap.error(f"--at {args.at}: ISO 8601 with an offset")
-    return apply(args)
+    try:
+        return apply(args)
+    except Unreadable as e:
+        return unreadable_exit(*e.args)
+
+
+def unreadable_exit(root: Path, docs: list[Doc]) -> int:
+    for d in docs:
+        print(f"ERROR: {root / d.rel} cannot be read ({d.unreadable}): fix it, remove it or list it in .okfignore, "
+              "then run okf_close.py again; nothing written", file=sys.stderr)
+    return 2
 
 
 def print_report(rep: dict) -> None:
@@ -1142,6 +1164,25 @@ def test_the_type_of_a_concept_is_read_with_every_alias_resolved(tmp_path, capsy
     code, rep = _report(capsys, inst)
     assert code == 0 and rep["concepts"] == _EXPECTED_CONCEPTS
     assert [c["id"] for c in rep["conflicts"]] == ["C-001"]
+
+
+
+def test_an_unreadable_file_in_the_instance_or_its_parent_stops_with_exit_2(tmp_path, capsys):
+    from okf_lint import _plant_unreadable
+
+    got = {}
+    for where in ("instance", "parent"):
+        (d := tmp_path / where).mkdir()
+        k = _fixture(d)
+        inst = k / _REQ
+        _plant_unreadable((inst if where == "instance" else k) / "base" / "loop.md", "loop")
+        before = _hashes(k)
+        capsys.readouterr()
+        codes = [main([str(inst)]), main([str(inst), "--apply", "--fragment", "/fragments/x.md", "--by", "human:a",
+                                         "--actor", "process:t"])]
+        err = capsys.readouterr().err.splitlines()
+        got[where] = (codes, _hashes(k) == before, len(err), all("cannot be read (a symbolic-link loop)" in e for e in err))
+    assert got == {w: ([2, 2], True, 2, True) for w in got}
 
 
 if __name__ == "__main__":

@@ -20,7 +20,9 @@ Usage:
   with untracked files of the same name but other content stays deleted, with those files as candidates.
 - The paths lint leaves out are left out here too (okf_common's scan: .okfignore, nested bundles, non-OKF
   directories), and so are the files that are not concepts (index.md and log.md at any level, the root's
-  reserved files, base/profile.md, projections/).
+  reserved files, base/profile.md, projections/). A Markdown file that cannot be read (a symbolic-link loop, a
+  symbolic link to nothing, not UTF-8: lint's FILE_UNREADABLE) is left out of the closed-instance check and named
+  with its reason on one stderr line.
 - A deletion is recorded when the old path was `status: deprecated` at the reference commit (`git show`), or
   by an entry added since then, in the root log.md or the log.md of the file's directory (standard §6), that
   names the old path and is a **Deprecation** or says it was deprecated, removed, deleted, retired or
@@ -59,6 +61,7 @@ from okf_common import (  # noqa: E402
     OkfIgnore,
     find_bundle,
     parse_yaml,
+    read_text,
     reserved_path,
     scan_bundle,
     root_frontmatter,
@@ -223,8 +226,9 @@ def log_entries(text: str) -> list[tuple[str, str]]:
 
 
 def disk_log(bundle: Path, rel: str = "log.md") -> str:
+    """The log.md at rel as it is on disk; empty when it is missing or cannot be read (the stderr NOTICE names it)."""
     log = bundle / rel
-    return log.read_text(encoding="utf-8") if log.is_file() else ""
+    return (read_text(log)[0] or "") if log.is_file() else ""
 
 
 def added_log_entries(bundle: Path, sha: str, rel: str = "log.md") -> list[str]:
@@ -379,6 +383,9 @@ def main(argv: list[str] | None = None) -> int:
     if bundle is None or not (bundle / "index.md").is_file():
         print("no OKF bundle found (knowledge/index.md)", file=sys.stderr)
         return 2
+    for d in scan_bundle(bundle).docs:
+        if d.unreadable is not None:
+            print(f"NOTICE {d.rel} cannot be read ({d.unreadable}), left out", file=sys.stderr)
     try:
         report = audit(bundle, a.since)
     except LookupError as e:
@@ -834,6 +841,29 @@ def test_closed_edits_need_no_git_or_reference(tmp_path, capsys):
     _commit(tmp_path / "repo", "drop alpha")
     assert _codes(audit(k, first)) == [("DELETED_UNRECORDED", "base/domain/alpha.md"),
                                        ("EDITED_AFTER_CLOSE", "requests/r/base/x.md")]
+
+
+
+def test_an_unreadable_file_is_left_out_and_named_on_stderr(tmp_path, capsys):
+    from okf_lint import _plant_unreadable
+
+    k, first = _repo(tmp_path)
+    (k / "base" / "domain" / "alpha.md").unlink()
+    _commit(tmp_path, "drop alpha")
+    expected = _codes(audit(k, first))
+    got = {}
+    for rel, how, reason in (("base/domain/bad.md", "latin1", "not UTF-8"), ("loop.md", "loop", "a symbolic-link loop"),
+                             ("gone.md", "dangling", "a symbolic link to nothing"), ("base/domain/log.md", "latin1",
+                                                                                     "not UTF-8")):
+        _plant_unreadable(k / rel, how)
+        capsys.readouterr()
+        code = main([str(k), "--since", first, "--json"])
+        cap = capsys.readouterr()
+        err = [line for line in cap.err.splitlines() if rel in line]
+        got[rel] = (code, _codes(json.loads(cap.out)),
+                    len(err) == 1 and err[0].startswith(f"NOTICE {rel} cannot be read ({reason}"))
+        (k / rel).unlink()
+    assert got == {rel: (0, expected, True) for rel in got}
 
 
 if __name__ == "__main__":
