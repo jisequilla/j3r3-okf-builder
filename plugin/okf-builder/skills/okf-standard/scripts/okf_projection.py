@@ -93,7 +93,7 @@ class Parents:
 
 def parents_of(bundle: Path) -> Parents:
     """Follow `parent` from the bundle's root index.md, then from each bundle reached; the chain ends at a bundle with
-    no parent, a parent with no index.md, or a loop."""
+    no parent, a parent that cannot be read or has no index.md, or a loop."""
     fm = root_frontmatter(bundle)
     chain: dict[str, Path] = {}
     cur = bundle.resolve()
@@ -102,8 +102,11 @@ def parents_of(bundle: Path) -> Parents:
         par = root_frontmatter(cur).get("parent")
         if not isinstance(par, str) or not par.strip():
             break
-        nxt = (cur / par).resolve()
-        if nxt in seen or not (nxt / "index.md").is_file():
+        try:
+            nxt = (cur / par).resolve()
+            if nxt in seen or not (nxt / "index.md").is_file():
+                break
+        except (OSError, ValueError):
             break
         spelled = posixpath.normpath(posixpath.join(spelled, par) if spelled else par)
         chain[spelled] = nxt
@@ -1134,6 +1137,28 @@ def test_refs_without_bundle_read_the_same_in_a_domain_bundle_and_in_an_instance
             _project(b, slug, text)
         reports.append({k: v for k, v in check(b).items() if k != "bundle"})
     assert reports[0]["findings"] and all(r == reports[0] for r in reports), reports
+
+
+def test_a_parent_that_cannot_be_read_ends_the_chain_and_changes_nothing_without_bundle(tmp_path):
+    specs = {"r": _canonical(), "c": _composed(f"{{ path: /base/domain/alpha.md, sha256: {HEX} }}")}
+    want = None
+    for n, parent in enumerate((None, '"a\\0b"', "../locked/x", "x" * 300, "../..")):
+        k = _bundle(tmp_path / str(n))
+        if parent:
+            (k / "index.md").write_text('---\nokf_version: "0.2"\nokf_profile: "knowledge/3.0"\nkind: Request\n'
+                                        f"state: open\nparent: {parent}\n---\n\n# Req\n", encoding="utf-8")
+        for slug, text in specs.items():
+            _project(k, slug, text)
+        locked = k.parent / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        try:
+            assert parents_of(k).chain == {}
+            report = {key: v for key, v in check(k).items() if key != "bundle"}
+        finally:
+            locked.chmod(0o755)
+        want = report if want is None else want
+        assert report == want and report["findings"], (parent, report)
 
 
 def test_no_bundle_is_exit_2(tmp_path, capsys):
