@@ -106,7 +106,7 @@ def parents_of(bundle: Path) -> Parents:
             nxt = (cur / par).resolve()
             if nxt in seen or not (nxt / "index.md").is_file():
                 break
-        except (OSError, ValueError):
+        except (OSError, RuntimeError, ValueError):
             break
         spelled = posixpath.normpath(posixpath.join(spelled, par) if spelled else par)
         chain[spelled] = nxt
@@ -1142,7 +1142,7 @@ def test_refs_without_bundle_read_the_same_in_a_domain_bundle_and_in_an_instance
 def test_a_parent_that_cannot_be_read_ends_the_chain_and_changes_nothing_without_bundle(tmp_path):
     specs = {"r": _canonical(), "c": _composed(f"{{ path: /base/domain/alpha.md, sha256: {HEX} }}")}
     want = None
-    for n, parent in enumerate((None, '"a\\0b"', "../locked/x", "x" * 300, "../..")):
+    for n, parent in enumerate((None, '"a\\0b"', "../locked/x", "x" * 300, "../..", "../l1/x")):
         k = _bundle(tmp_path / str(n))
         if parent:
             (k / "index.md").write_text('---\nokf_version: "0.2"\nokf_profile: "knowledge/3.0"\nkind: Request\n'
@@ -1152,9 +1152,12 @@ def test_a_parent_that_cannot_be_read_ends_the_chain_and_changes_nothing_without
         locked = k.parent / "locked"
         locked.mkdir()
         locked.chmod(0)
+        (k.parent / "l1").symlink_to("l2")
+        (k.parent / "l2").symlink_to("l1")
         try:
             assert parents_of(k).chain == {}
             report = {key: v for key, v in check(k).items() if key != "bundle"}
+            assert [path for path, _ in record_hashes(k, "c")] == ["/base/domain/alpha.md"], parent
         finally:
             locked.chmod(0o755)
         want = report if want is None else want
