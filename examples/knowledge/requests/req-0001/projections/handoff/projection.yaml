@@ -1,0 +1,10 @@
+lifecycle: deliverable
+nature: composed
+intent: >-
+  For the merchant integrations team that builds the refund status webhook of req-0001: the
+  decision of Demo Payments the webhook must respect, which event bus carries the refund events
+  it reads. One short page; nothing beyond its ref and no history of how the decision was reached.
+refs:
+  - { bundle: ../.., path: /base/decisions/architecture/ADR-0001-adopt-kafka.md, sha256: f4cc6916728a53efcf6ef7c558555ac5bd96f1bdb0f44c828dbfbc39b8047df1 }
+versions:
+  - { version: "1", date: 2026-11-15, commit: 3f9c2a1, to: team:merchant-integrations }
