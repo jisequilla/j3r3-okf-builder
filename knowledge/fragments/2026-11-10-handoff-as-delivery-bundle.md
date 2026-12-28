@@ -7,7 +7,7 @@ status: draft
 occurred_at: 2026-11-10T23:31:42Z
 origin: Claude Code session in this repository
 participants: [human:jisequilla, okf-builder/claude-opus-5-5]
-distillation_status: pending
+distillation_status: distilled
 repository: { url: https://github.com/jisequilla/j3r3-okf-builder, commit: "d6957d170122ddaf4a7b37087c10d8228d446f85" }
 generated: { by: okf-builder/claude-opus-5-5, at: 2026-11-10T23:31:42Z }
 ---
@@ -48,4 +48,10 @@ and, on recording this discussion here and in the other bundle:
 
 # Distillation
 
-Pending: each item waits for the ADR that decides it in okf-builder (AGENTS.md rule 1). Tracked as okf-jel (tickets proposed from a handoff, approved by a person) and okf-waq (projection refs into the parent bundles of an operational bundle). Still open: whether a delivery's requirements are promoted to the domain bundle when it closes or live there from the start, and whether acceptance criteria gain a field for how they are checked. The other bundle records its own part, superseding its handoff and decision-port decisions, in its own repository.
+| Item | Kind | Outcome | Concept |
+|---|---|---|---|
+| Context | — | context | no concept (the other bundle's delivery criteria and the agent's challenge of them are recorded in that bundle's own repository) |
+| The discussion: tickets proposed from a handoff and approved by a person, the tracker beside the knowledge | — | applied | [ADR-0046](/base/decisions/architecture/ADR-0046-okf-tickets.md) |
+| The discussion: a handoff in a delivery cites the domain's decisions and policies | — | applied | [SDR-0031](/base/decisions/standard/SDR-0031-projection-parent-refs.md) |
+| The discussion: whether a delivery's requirements live in it and are promoted when it closes, or in the domain bundle from the start | — | context | no concept (okf-builder defines no requirement type: it is a local type of the bundle that defines the method, and promotion when an instance closes is already SDR-0023 decision 7) |
+| The discussion: whether acceptance criteria gain a field for how they are checked | — | context | no concept (okf-builder defines no acceptance criterion type: such a field belongs to the local type of the bundle that defines the method) |
