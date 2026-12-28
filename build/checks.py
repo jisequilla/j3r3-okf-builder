@@ -371,7 +371,7 @@ def profile_migration(tmp: Path) -> None:
 def m365(tmp: Path) -> None:
     """M365 export: within the companion limit, okf-capture carrying decision.md and okf-distill pointing to that
     copy, each exported skill self-contained, its okf_migrate.py migrating
-    the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's projection, its okf-init
+    the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's projection and req-0001's handoff, its okf-init
     shipping a running okf_obsidian.py whose last line is the 'Rename vault' warning and carrying step 7's sentence
     on it, as the source does, and its okf-lint reporting the fragment and question codes; its okf-review
     carrying the note in place of the review page item, okf_viewer named nowhere in the package, and the export

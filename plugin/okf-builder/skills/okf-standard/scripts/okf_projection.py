@@ -124,13 +124,11 @@ def ref_label(ref) -> object:
 def parent_bundle(value, parents: Parents) -> tuple[Path | None, str | None]:
     """The bundle a parent ref names, resolved (None when the instance is closed: its parent refs are not resolved),
     or why its `bundle` is PROJ_BAD_VALUE (SDR-0031 decisions 2 and 6)."""
-    if not isinstance(value, str) or not value.strip():
-        return None, "is not a path relative to this bundle"
-    spelled = value.rstrip("/") or value
+    spelled = (value.rstrip("/") or value) if isinstance(value, str) else None
     if not parents.has_parent:
         if not parents.closed:
             return None, "names a parent, but this bundle has no parent (SDR-0031 decision 2)"
-        if not DOTS_RE.match(spelled):
+        if spelled is None or not DOTS_RE.match(spelled):
             return None, "is not a relative path of '..' segments (SDR-0031 decision 6)"
         return None, None
     if spelled not in parents.chain:
@@ -985,7 +983,19 @@ def test_a_bundle_outside_the_parent_chain_is_proj_bad_value(tmp_path):
     assert _outside_the_chain(i) == [("PROJ_BAD_VALUE", f"refs[0] bundle '../../..' {NOT_IN_CHAIN}"),
                                      ("PROJ_BAD_VALUE", f"refs[1] bundle '../req-2' {NOT_IN_CHAIN}"),
                                      ("PROJ_BAD_VALUE", f"refs[2] bundle '/abs' {NOT_IN_CHAIN}"),
-                                     ("PROJ_BAD_VALUE", "refs[3] bundle '3' is not a path relative to this bundle")]
+                                     ("PROJ_BAD_VALUE", f"refs[3] bundle '3' {NOT_IN_CHAIN}")]
+
+
+def test_a_state_its_kind_adds_before_closed_checks_parent_refs_as_open(tmp_path):
+    d, i, _ = _tree(tmp_path, state="in-review")
+    old = _sha(d, "base/domain/alpha.md")
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {old} }}",
+                                     f"{{ bundle: ../.., path: /base/domain/gone.md, sha256: {old} }}"))
+    (d / "base" / "domain" / "alpha.md").write_text("Alpha, edited.\n", encoding="utf-8")
+    assert _found(check(i)) == [("PROJ_REF_MISSING", "refs[1] ../..:/base/domain/gone.md does not exist")]
+    (i / "projections" / "handoff" / MANIFEST).write_text(_composed(
+        f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {old} }}"), encoding="utf-8")
+    assert [f["code"] for f in check(i)["findings"]] == ["PROJ_DRIFT"]
 
 
 def test_a_parent_ref_in_a_nested_instance_is_read_in_its_parent(tmp_path):
@@ -1004,9 +1014,11 @@ def test_a_parent_ref_reaches_the_grandparent_by_following_parent_twice(tmp_path
 
 def test_a_parent_ref_in_a_domain_bundle_is_proj_bad_value(tmp_path):
     d, _, _ = _tree(tmp_path)
-    _project(d, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {HEX} }}"))
-    assert _found(check(d)) == [("PROJ_BAD_VALUE", "refs[0] bundle '../..' names a parent, but this bundle has no "
-                                                   "parent (SDR-0031 decision 2)")]
+    _project(d, "handoff", _composed(*(f"{{ bundle: {b}, path: /base/domain/alpha.md, sha256: {HEX} }}"
+                                       for b in ("../..", "3"))))
+    no_parent = "names a parent, but this bundle has no parent (SDR-0031 decision 2)"
+    assert _found(check(d)) == [("PROJ_BAD_VALUE", f"refs[0] bundle '../..' {no_parent}"),
+                                ("PROJ_BAD_VALUE", f"refs[1] bundle '3' {no_parent}")]
 
 
 def test_a_closed_instance_does_not_check_a_parent_ref_for_drift(tmp_path):
@@ -1036,7 +1048,7 @@ def test_a_closed_instance_still_checks_a_parent_refs_bundle_against_the_chain(t
     assert _outside_the_chain(i) == [("PROJ_BAD_VALUE", f"refs[0] bundle '../../..' {NOT_IN_CHAIN}"),
                                      ("PROJ_BAD_VALUE", f"refs[1] bundle '../req-2' {NOT_IN_CHAIN}"),
                                      ("PROJ_BAD_VALUE", f"refs[2] bundle '/abs' {NOT_IN_CHAIN}"),
-                                     ("PROJ_BAD_VALUE", "refs[3] bundle '3' is not a path relative to this bundle")]
+                                     ("PROJ_BAD_VALUE", f"refs[3] bundle '3' {NOT_IN_CHAIN}")]
 
 
 def _extracted(tmp: Path) -> Path:
@@ -1055,14 +1067,16 @@ def test_an_extracted_instance_rejects_a_parent_ref_of_the_wrong_shape(tmp_path)
     x = _extracted(tmp_path)
     _project(x, "handoff", _composed(f"{{ bundle: ../x, path: /base/domain/alpha.md, sha256: {HEX} }}",
                                      f"{{ bundle: /abs, path: /base/domain/alpha.md, sha256: {HEX} }}",
+                                     f"{{ bundle: 3, path: /base/domain/alpha.md, sha256: {HEX} }}",
                                      f"{{ bundle: ../.., path: /projections/p, sha256: {HEX} }}",
                                      "{ bundle: ../.., path: /base/domain/alpha.md }"))
     dots = "is not a relative path of '..' segments (SDR-0031 decision 6)"
     assert _found(check(x)) == [
         ("PROJ_BAD_VALUE", f"refs[0] bundle '../x' {dots}"), ("PROJ_BAD_VALUE", f"refs[1] bundle '/abs' {dots}"),
-        ("PROJ_BAD_VALUE", "refs[2] ../..:/projections/p: a ref with bundle names a path under /base/ of that bundle "
+        ("PROJ_BAD_VALUE", f"refs[2] bundle '3' {dots}"),
+        ("PROJ_BAD_VALUE", "refs[3] ../..:/projections/p: a ref with bundle names a path under /base/ of that bundle "
                            "(SDR-0031 decision 3)"),
-        ("PROJ_MISSING_KEY", "refs[3].sha256 missing for ../..:/base/domain/alpha.md (required on a composed projection)")]
+        ("PROJ_MISSING_KEY", "refs[4].sha256 missing for ../..:/base/domain/alpha.md (required on a composed projection)")]
 
 
 def test_a_closed_instance_checks_its_own_refs_as_before(tmp_path):
