@@ -1,14 +1,14 @@
 ---
 type: System
 title: okf-builder plugin
-description: Package of 11 Agent Skills (okf-standard, init, capture, fragment, distill, review, lint, index, ask, migrate, projection) and the knowledge-architect agent, which apply profile knowledge/3.0.
+description: Package of 12 Agent Skills (okf-standard, init, capture, fragment, distill, review, lint, index, ask, migrate, projection, live) and the knowledge-architect agent, which apply profile knowledge/3.0.
 resource: /plugin/okf-builder
 tags: [system, plugin, skills]
 status: stable
 owner: human:jisequilla
 runtime: agent-skills
-generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-28T13:26:53Z }
-verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:48Z }, { by: human:jisequilla, at: 2026-11-17T20:57:16Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }, { by: human:jisequilla, at: 2026-12-06T02:09:41Z }, { by: human:jisequilla, at: 2026-12-06T07:53:56Z }, { by: human:jisequilla, at: 2026-12-24T13:22:58Z }, { by: human:jisequilla, at: 2026-12-28T13:27:52Z }]
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-28T17:01:10Z }
+verified: [{ by: human:jisequilla, at: 2026-11-09T10:56:48Z }, { by: human:jisequilla, at: 2026-11-17T20:57:16Z }, { by: human:jisequilla, at: 2026-11-29T23:25:29Z }, { by: human:jisequilla, at: 2026-12-06T02:09:41Z }, { by: human:jisequilla, at: 2026-12-06T07:53:56Z }, { by: human:jisequilla, at: 2026-12-24T13:22:58Z }, { by: human:jisequilla, at: 2026-12-28T13:27:52Z }, { by: human:jisequilla, at: 2026-12-28T17:07:27Z }]
 ---
 
 # Responsibility
@@ -23,7 +23,8 @@ Give any agent the instructions to create, maintain, validate, query and migrate
 | okf-init | "initialize OKF", "create knowledge", "open the knowledge in Obsidian" | okf_init.py, okf_lint.py, okf_obsidian.py ([ADR-0032](/base/decisions/architecture/ADR-0032-obsidian-viewer-setup.md)) |
 | okf-capture | "document this decision", "create a runbook" | templates, each section written from its note following the writing guide, okf_index.py, okf_lint.py, okf_migrate.py --file; the concept's bundle settled as below |
 | okf-fragment | "capture this meeting", "save this transcript" | templates/fragment.md, okf_index.py, okf_lint.py, okf_migrate.py --file; the fragment's bundle settled as below |
-| okf-distill | "distill this fragment", "what does this meeting change" | concept templates, each section written from its note with okf-capture's rules, templates/conflict-log.md, okf_index.py, okf_lint.py, okf_migrate.py --file, okf_projection.py --json; the pending fragments listed by bundle, as below |
+| okf-live | "follow this meeting live", "here is the next part of the transcript", "the meeting ended" | no script: one batch per run, nothing written in knowledge/ while the event goes on, then one fragment through okf-fragment ([ADR-0043](/base/decisions/architecture/ADR-0043-live-capture.md)); not among the Microsoft 365 agent's skills |
+| okf-distill | "distill this fragment", "what does this meeting change" | concept templates, each section written from its note with okf-capture's rules, templates/conflict-log.md, okf_index.py, okf_lint.py, okf_migrate.py --file, okf_projection.py --json; the pending fragments listed by bundle, as below; step 5 shows each live answer held in the session on the item it covers, as `confirmed live HH:MM` or `corrected live HH:MM` ([ADR-0043](/base/decisions/architecture/ADR-0043-live-capture.md) decision 6) |
 | okf-review | "double check", "resolve this conflict" | the writing guide, against which the person checks each concept in a recorded verification, okf_index.py, okf_lint.py, okf_audit.py, okf_viewer.py and the page template in okf-standard/viewer/ for a round on the [Knowledge Viewer](/base/systems/knowledge-viewer.md) ([ADR-0042](/base/decisions/architecture/ADR-0042-knowledge-viewer.md); not in the Microsoft 365 package nor the Copilot pack, which carry a note in its place) |
 | okf-lint | "validate knowledge" | okf_lint.py, okf_profile.py |
 | okf-index | "regenerate indexes" | okf_index.py |
@@ -37,7 +38,7 @@ When a knowledge/3.0 domain bundle holds open operational instances, the bundle 
 
 # Agent
 
-`agents/knowledge-architect.md` is the [knowledge architect](/base/roles/knowledge-architect.md) as a plugin agent. It preloads all 11 skills, has no `tools` field, and its body names no Claude tools, so `just m365` can turn it into the M365 declarative agent, which carries the subset of at most 8 skills chosen in `build/m365-agent.json` ([ADR-0017](/base/decisions/architecture/ADR-0017-agent-skills-per-platform.md)).
+`agents/knowledge-architect.md` is the [knowledge architect](/base/roles/knowledge-architect.md) as a plugin agent. It preloads all 12 skills, has no `tools` field, and its body names no Claude tools, so `just m365` can turn it into the M365 declarative agent, which carries the subset of at most 8 skills chosen in `build/m365-agent.json` ([ADR-0017](/base/decisions/architecture/ADR-0017-agent-skills-per-platform.md)).
 
 # Dependencies
 
