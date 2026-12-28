@@ -2698,13 +2698,67 @@ def closing(tmp: Path) -> None:
     print("promoted concepts are drafts with no verified:", ", ".join(promoted))
 
 
+def _harness_report(plugin: Path, status: dict[tuple[str, str], str] | None = None, leave_out: str = "") -> dict:
+    """A harness-check JSON in skillevaluator 1.0.1's shape: keys are absolute paths, the plugin's with ' (plugin)'."""
+    harnesses = ("claude-code", "codex", "copilot-cli", "hermes", "openclaw", "opencode")
+    keys = {f"{plugin.name} (plugin)": f"{plugin} (plugin)"}
+    keys.update({p.parent.name: str(p.parent) for p in sorted(plugin.glob("skills/*/SKILL.md"))})
+    status = status or {}
+    return {"harness_compatibility": {
+        key: [{"harness": h, "status": status.get((name, h), "loads"),
+               "findings": [{"id": "CC-PLANTED", "effect": "not_loaded", "message": "Planted by the test."}]
+               if status.get((name, h), "loads") != "loads" else []}
+              for h in harnesses]
+        for name, key in keys.items() if name != leave_out}}
+
+
+def harness(tmp: Path) -> None:
+    """just harness runs build/check_harness.py, and its reader of skillevaluator's JSON, offline on JSON written here
+    (the step never calls uvx): every target loads in claude-code and copilot-cli passes, with the count of the
+    plugin and the skills on disk and one line per target not loading in another harness; okf-ask not_loaded in
+    claude-code fails naming both and the finding; a JSON without okf-review, or without a copilot-cli entry for
+    one target, fails naming what is missing"""
+    dry = subprocess.run(["just", "--dry-run", "harness"], cwd=ROOT, capture_output=True, text=True)
+    expect(dry.returncode == 0, f"just --dry-run harness exited {dry.returncode}\n{dry.stderr.strip()}")
+    expect("build/check_harness.py" in dry.stderr, f"just harness does not run build/check_harness.py: {dry.stderr.strip()}")
+    sys.path.insert(0, str(ROOT / "build"))
+    import check_harness
+
+    plugin = ROOT / PLUGIN
+    n = 1 + len(list(plugin.glob("skills/*/SKILL.md")))
+    passed = f"harness: {n} targets load in claude-code and copilot-cli"
+    def written(report: dict, name: str) -> dict:
+        path = tmp / f"harness-{name}.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    lines, code = check_harness.verdict(written(_harness_report(plugin, {("okf-builder (plugin)", "hermes"): "not_loaded"}),
+                                                "pass"), plugin)
+    expect((lines, code) == (["harness: okf-builder (plugin) is not_loaded in hermes", passed], 0),
+           f"a report where every target loads in claude-code and copilot-cli gives {code}: {lines}")
+    print(passed)
+    cases = {"okf-ask not_loaded in claude-code": (_harness_report(plugin, {("okf-ask", "claude-code"): "not_loaded"}),
+                                                   ["okf-ask", "not_loaded in claude-code", "CC-PLANTED: Planted by the test."]),
+             "okf-review left out": (_harness_report(plugin, leave_out="okf-review"), ["okf-review is missing"])}
+    no_copilot = _harness_report(plugin)
+    key = str(plugin / "skills" / "okf-index")
+    no_copilot["harness_compatibility"][key] = [e for e in no_copilot["harness_compatibility"][key]
+                                                if e["harness"] != "copilot-cli"]
+    cases["okf-index without copilot-cli"] = (no_copilot, ["okf-index has no copilot-cli entry"])
+    for i, (label, (report, words)) in enumerate(cases.items()):
+        lines, code = check_harness.verdict(written(report, str(i)), plugin)
+        expect(code == 1 and len(lines) == 1 and all(w in lines[0] for w in words),
+               f"{label}: exit {code}, {lines}, not one line naming {words}")
+        print(f"{label}: {lines[0]}")
+
+
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture,
          "metric-routing": metric_routing, "fragment-destination": fragment_destination, "person-id": person_id,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
-         "closing": closing}
+         "closing": closing, "harness": harness}
 
 
 def main(argv: list[str] | None = None) -> int:
