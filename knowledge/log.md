@@ -1,5 +1,10 @@
 # Bundle history
 
+## 2026-12-28
+* **Verification**: [okf-builder plugin](/base/systems/plugin-okf-builder.md) verified by human:jisequilla at `generated.at` 2026-12-28T13:26:53Z, in answer to a structured question (SDR-0022), staying `status: stable`; the question and the answer kept in [2026-12-28 · Verification of the okf-builder plugin after okf-distill's Closing mode with no confirmed id, in a structured question](/fragments/2026-12-28-verification-okf-zvn-4.md).
+* **Creation**: [2026-12-28 · Verification of the okf-builder plugin after okf-distill's Closing mode with no confirmed id, in a structured question](/fragments/2026-12-28-verification-okf-zvn-4.md): the structured question and the owner's answer, confirmed.
+* **Update**: [okf-builder plugin](/base/systems/plugin-okf-builder.md) says that `okf-distill`'s Closing mode, with no id confirmed, says so, does not run `okf_close.py` and closes nothing, as pull request #192 built it (okf-zvn.4).
+
 ## 2026-12-24
 * **Verification**: [okf-builder plugin](/base/systems/plugin-okf-builder.md) and [Actor](/base/domain/actor.md) verified by human:jisequilla at `generated.at` 2026-12-06T09:43:14Z, in answer to structured questions (SDR-0022), each staying `status: stable`; the questions and the answers kept in [2026-12-24 · Verification of the okf-builder plugin and Actor after ADR-0045's skills, in structured questions](/fragments/2026-12-24-verification-okf-ovq.md).
 * **Creation**: [2026-12-24 · Verification of the okf-builder plugin and Actor after ADR-0045's skills, in structured questions](/fragments/2026-12-24-verification-okf-ovq.md): the structured questions and the owner's answers, each confirmed.
