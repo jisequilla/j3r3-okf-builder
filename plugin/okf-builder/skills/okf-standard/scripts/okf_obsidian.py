@@ -19,13 +19,14 @@ Usage:
 - The views read the bundle's Domain Profile in force (knowledge/3.0: the built-in one, the profiles it extends and
   base/profile.md). A view column or filter on a field the profile gives local names to (field aliases, value aliases
   whose `to` sets it) reads the formula okf_<field>: the declared field, else each local name in sorted order, each
-  value alias written as a test (`==`, strict, unlike lint's string match) of its `from` as resolved at load, each
-  key read through its local names (SDR-0027); a value alias whose `from` holds the field
-  itself is tested before it, as lint replaces it. Decisions takes every type that is a Decision: Decision, the
-  types that extend it (Architecture Decision, a bundle's local decision types) and the type aliases of each; By
-  type and the type columns read okf_type, which maps each type alias to its declared type. generated.by and
-  generated.at are nested keys and are read as written, not through aliases. A bundle whose profile has none of
-  these gets KNOWLEDGE_BASE byte for byte.
+  value alias written as a test of its `from` as resolved at load, each key read through its local names (SDR-0027),
+  by the kind of its value (_test); a value alias whose `from` holds the field itself is tested before it, as lint
+  replaces it. A value alias holding a map, or a list holding a list, a map, a null or a date, in its `from` or in a
+  `to` the views read, has no expression: it is written into no formula, and one line on stderr names it. Decisions
+  takes every type that is a Decision: Decision, the types that extend it (Architecture Decision, a bundle's local
+  decision types) and the type aliases of each; By type and the type columns read okf_type, which maps each type
+  alias to its declared type. generated.by and generated.at are nested keys and are read as written, not through
+  aliases. A bundle whose profile has none of these gets KNOWLEDGE_BASE byte for byte.
 - A Domain Profile that cannot be read (any PROFILE_* finding), or a bundle that is not knowledge/3.0, gets the views
   with the built-in names and one line on stderr saying so.
 - Never overwrites an existing file unless given --force; prints `created <path>`, `rewritten <path>` (with --force)
@@ -44,6 +45,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -163,12 +165,29 @@ def _js(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
-def _lit(v) -> str:
+def _scalar(v) -> str | None:
+    """A text, a number or a boolean as a Bases literal; None for any other value."""
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return json.dumps(v)
-    return _js(str(v))
+    if isinstance(v, str):
+        return _js(v)
+    return None
+
+
+def _lit(v) -> str | None:
+    """A value alias's value as a Bases literal: null, a date or datetime through date() with its isoformat() (the
+    offset kept), a list of texts, numbers and booleans as a list; None for a value with no expression (a map, a
+    list holding a list, a map, a null or a date)."""
+    if v is None:
+        return "null"
+    if isinstance(v, (date, datetime)):  # a datetime is a date: both are written by their isoformat()
+        return f"date({_js(v.isoformat())})"
+    if isinstance(v, list):
+        items = [_scalar(x) for x in v]
+        return None if None in items else f"[{', '.join(items)}]"
+    return _scalar(v)
 
 
 def _note(key: str) -> str:
@@ -193,10 +212,41 @@ def _read(r: Resolved, key: str) -> str:
     return expr
 
 
+def _holds(read: str, v) -> str:
+    """The test that the key read as `read` holds v. A date compares its text, since == on dates is also true on a
+    datetime of that day; a datetime compares the instant, whatever the viewer's zone (a datetime a note writes
+    without an offset is read by Obsidian in the viewer's zone); null is also true for a note that has no such key,
+    where lint asks for the key to be present."""
+    if isinstance(v, datetime):
+        return f'if({read}.isType("date"), ({read} - {_lit(v)}).milliseconds == 0, false)'
+    if isinstance(v, date):
+        return f"{read}.toString() == {_js(v.isoformat())}"
+    return f"{read} == {_lit(v)}"
+
+
 def _test(r: Resolved, frm: dict) -> str:
     """A value alias's `from`, resolved at load (SDR-0027), as a test of the note: each key read through its local
-    names (_read)."""
-    return " && ".join(f"{_read(r, k)} == {_lit(v)}" for k, v in frm.items())
+    names (_read) and tested by the kind of its value (_holds). A null `from` value, `== null`, is also true for a
+    note that has no such key, where lint's resolve_aliases asks for the key to be present; a datetime a note writes
+    without an offset is read by Obsidian in the viewer's zone."""
+    return " && ".join(_holds(_read(r, k), v) for k, v in frm.items())
+
+
+def unsupported(r: Resolved | None) -> list[dict]:
+    """The value aliases the views would read (a `to` that sets a field of VIEW_FIELDS) holding a value with no
+    expression (_lit None) in their `from` or in such a `to`, in profile order."""
+    if r is None:
+        return []
+    return [va for va in r.aliases["values"]
+            if any(f in va["to"] for f in VIEW_FIELDS)
+            and (any(_lit(v) is None for v in va["from"].values())
+                 or any(_lit(va["to"][f]) is None for f in VIEW_FIELDS if f in va["to"]))]
+
+
+def unsupported_lines(r: Resolved | None) -> list[str]:
+    """One stderr line for each value alias the views cannot read, naming it by its `from` as resolved at load."""
+    return [f"okf_obsidian: value alias {json.dumps(va['from'], sort_keys=True, default=str, ensure_ascii=False)} is "
+            "not read by the views: a map or a nested list has no expression" for va in unsupported(r)]
 
 
 def view_names(r: Resolved | None) -> tuple[dict, dict, str, list[str]]:
@@ -205,9 +255,10 @@ def view_names(r: Resolved | None) -> tuple[dict, dict, str, list[str]]:
     formulas: dict = {}
     if r is None:
         return formulas, {f: f for f in VIEW_FIELDS}, "type", list(BUILTIN_DECISIONS)
+    skipped = unsupported(r)
     for f in VIEW_FIELDS:
         local = sorted(n for n, a in r.aliases["fields"].items() if a["to"] == f)
-        values = [va for va in r.aliases["values"] if f in va["to"]]
+        values = [va for va in r.aliases["values"] if f in va["to"] and va not in skipped]
         if not local and not values:
             continue
         own = [(_test(r, va["from"]), _lit(va["to"][f])) for va in values if f in va["from"]]
@@ -325,8 +376,8 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"okf_obsidian: {msg}; nothing written\n")
         return 2
     prof, why = bundle_profile(root)
-    if why:
-        sys.stderr.write(why + "\n")
+    for line in ([why] if why else []) + unsupported_lines(prof):
+        sys.stderr.write(line + "\n")
     files = {**FILES, "knowledge.base": render_base(prof)}
     for rel, content in files.items():
         print(write(root / rel, content, args.force))
@@ -622,6 +673,104 @@ def test_names_with_quotes_colons_and_hashes_stay_valid_yaml(tmp_path, capsys):
     for n in names:
         assert f"note[{json.dumps(n, ensure_ascii=False)}]" in formula, n
     assert f'type == {json.dumps("tipo: #1 " + chr(34) + "q" + chr(34))}' in _views(base)["Decisions"]["filters"]["and"][1]["or"]
+    # a value alias with a date `from` and one with a list `from`, each giving a text: every formula is one string
+    b2 = _with_profile(tmp_path / "values", "aliases:\n  values:\n"
+                                            "    - { from: { \"día: #1\": 2026-11-05 }, to: { status: draft } }\n"
+                                            "    - { from: { etiquetas: [\"a: b\", \"c #d\"] }, to: { status: \"di \\\"x\\\"\" } }\n")
+    base2, raw2 = _base_of(b2, capsys)
+    assert all(isinstance(v, str) for v in base2["formulas"].values())
+    assert base2["formulas"]["okf_status"] == (
+        'if(status, status, if(note["día: #1"].toString() == "2026-11-05", "draft", '
+        'if(note["etiquetas"] == ["a: b", "c #d"], "di \\"x\\"", "")))')
+    assert f"  okf_status: {json.dumps(base2['formulas']['okf_status'], ensure_ascii=False)}\n" in raw2
+
+
+def _value_formula(tmp_path: Path, capsys, alias: str, field: str = "distillation_status") -> str:
+    """The formula okf_<field> of a profile holding the one value alias given, in flow YAML."""
+    base, raw = _base_of(_with_profile(tmp_path, f"aliases:\n  values:\n    - {alias}\n"), capsys)
+    for repr_ in ("None", "datetime.", "['", "{'"):
+        assert repr_ not in raw, repr_
+    return base["formulas"][f"okf_{field}"]
+
+
+def _from_is(test: str) -> str:
+    return f'if(distillation_status, distillation_status, if({test}, "pending", ""))'
+
+
+def test_a_null_from_is_tested_with_null(tmp_path, capsys):
+    """`== null` is also true for a note that has no such key, where lint's resolve_aliases asks for the key to be
+    present: the known difference."""
+    assert _value_formula(tmp_path, capsys, "{ from: { k: null }, to: { distillation_status: pending } }") == _from_is(
+        'note["k"] == null')
+
+
+def test_a_date_from_compares_its_text(tmp_path, capsys):
+    """== on dates is also true on a datetime of that day; toString() tells them apart."""
+    assert _value_formula(tmp_path, capsys, "{ from: { k: 2026-11-05 }, to: { distillation_status: pending } }") == (
+        _from_is('note["k"].toString() == "2026-11-05"'))
+
+
+def test_a_datetime_from_compares_the_instant_with_its_offset(tmp_path, capsys):
+    for written, iso in (("2026-11-05T10:00:00+01:00", "2026-11-05T10:00:00+01:00"),
+                         ("2026-11-05T10:00:00Z", "2026-11-05T10:00:00+00:00"),
+                         ("2026-11-05 10:00:00", "2026-11-05T10:00:00")):
+        assert _value_formula(tmp_path / written.replace(":", "-").replace(" ", "_"), capsys,
+                              f"{{ from: {{ k: {written} }}, to: {{ distillation_status: pending }} }}") == _from_is(
+            f'if(note["k"].isType("date"), (note["k"] - date("{iso}")).milliseconds == 0, false)'), written
+
+
+def test_a_list_from_is_compared_as_a_list(tmp_path, capsys):
+    assert _value_formula(tmp_path, capsys,
+                          "{ from: { k: [a, 3, true, \"x \\\"y\\\"\"] }, to: { distillation_status: pending } }") == (
+        _from_is('note["k"] == ["a", 3, true, "x \\"y\\""]'))
+
+
+def _to_is(field: str, lit: str) -> str:
+    return f'if({field}, {field}, if(note["k"] == "x", {lit}, ""))'
+
+
+def test_a_to_value_is_written_by_its_kind(tmp_path, capsys):
+    for i, (field, written, lit) in enumerate((
+            ("stale_after", "null", "null"),
+            ("stale_after", "2026-11-05", 'date("2026-11-05")'),
+            ("occurred_at", "2026-11-05T10:00:00+01:00", 'date("2026-11-05T10:00:00+01:00")'),
+            ("participants", "[ana, 3, false]", '["ana", 3, false]'))):
+        assert _value_formula(tmp_path / str(i), capsys, f"{{ from: {{ k: x }}, to: {{ {field}: {written} }} }}",
+                              field) == _to_is(field, lit), written
+
+
+def test_every_supported_kind_writes_no_python_repr(tmp_path, capsys):
+    kinds = ["true", "3", "1.5", "texto", "null", "2026-11-05", "2026-11-05T10:00:00+01:00", "2026-11-05 10:00:00",
+             "[a, 2, false]", "[]"]
+    aliases = "".join(f"    - {{ from: {{ k{i}: {v} }}, to: {{ participants: {v} }} }}\n" for i, v in enumerate(kinds))
+    base, raw = _base_of(_with_profile(tmp_path, "aliases:\n  values:\n" + aliases), capsys)
+    for repr_ in ("None", "datetime.", "['", "{'"):
+        assert repr_ not in raw, repr_
+    assert raw.count(" == ") >= len(kinds) and "okf_participants" in base["formulas"]
+
+
+def test_an_alias_holding_a_map_or_a_nested_list_is_not_written_and_named_once(tmp_path, capsys):
+    b = _with_profile(tmp_path, "aliases:\n  values:\n"
+                                "    - { from: { k: { a: b } }, to: { origin: chat } }\n"
+                                "    - { from: { n: [[a], b] }, to: { origin: chat, status: draft } }\n"
+                                "    - { from: { m: x }, to: { participants: [{ a: b }] } }\n"
+                                "    - { from: { d: [2026-11-05] }, to: { status: draft } }\n"
+                                "    - { from: { e: x }, to: { status: draft, extra: { a: b } } }\n"
+                                "    - { from: { ingerido: true }, to: { distillation_status: distilled } }\n")
+    assert main([str(b)]) == 0
+    cap = capsys.readouterr()
+    assert cap.err.splitlines() == [
+        f"okf_obsidian: value alias {frm} is not read by the views: a map or a nested list has no expression"
+        for frm in ('{"k": {"a": "b"}}', '{"n": [["a"], "b"]}', '{"m": "x"}', '{"d": ["2026-11-05"]}')]
+    assert cap.out.splitlines()[-1] == WARNED.format("knowledge")
+    import yaml
+
+    base = yaml.safe_load((b / "knowledge.base").read_text(encoding="utf-8"))
+    assert sorted(base["formulas"]) == ["author", "okf_distillation_status", "okf_status", "stale_in_days", "written"]
+    assert base["formulas"]["okf_distillation_status"] == (
+        'if(distillation_status, distillation_status, if(note["ingerido"] == true, "distilled", ""))')
+    # a map under a key the views do not read reaches no formula: the alias is read for status
+    assert base["formulas"]["okf_status"] == 'if(status, status, if(note["e"] == "x", "draft", ""))'
 
 
 def test_an_unreadable_profile_gets_the_built_in_names_and_one_line(tmp_path, capsys):
