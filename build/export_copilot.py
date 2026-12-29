@@ -55,6 +55,8 @@ Rules:
 6. `knowledge/projections/` is not OKF: create, check, refresh and render projections with
    okf-projection. Run a render (`--run-render`) only when the person asks, and apply a refresh
    only after the person approves it.
+7. To turn a delivery's handoff into tracker work use okf-tickets: it proposes an epic and its
+   tickets from the handoff and creates them in the tracker only after the person approves.
 """
 
 AGENTS_SNIPPET = """## Project knowledge (OKF)
@@ -71,6 +73,7 @@ Skills available in `{skills_dir}/` (Agent Skills standard, also valid for Claud
 | okf-capture | Add a decision, ADR, runbook, system, API, table, metric, term, policy |
 | okf-fragment | Keep a meeting, transcript or chat as a fragment in `fragments/` |
 | okf-live | Follow an event in progress batch by batch; one fragment when it ends, nothing distilled |
+| okf-tickets | Propose an epic and its tickets from a delivery's handoff; nothing is created before the person approves |
 | okf-distill | Distill a fragment into concepts; nothing is applied before the person approves |
 | okf-review | Double check: changes, open conflicts, concepts awaiting human review |
 | okf-lint | Check conformance (`uv run {skills_dir}/okf-standard/scripts/okf_lint.py knowledge`) |
