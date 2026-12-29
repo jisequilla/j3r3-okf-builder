@@ -203,11 +203,16 @@ def _chain(steps: list[tuple[str, str]], last: str = '""') -> str:
     return out
 
 
+def _names(r: Resolved, key: str) -> list[str]:
+    """The names a note may write the field key under: the declared key, then each local name in sorted order."""
+    return [key, *sorted(n for n, a in r.aliases["fields"].items() if a["to"] == key)]
+
+
 def _read(r: Resolved, key: str) -> str:
     """The field key as resolve_aliases reads it before the value aliases: the declared key, else each local name in
     sorted order; under the type key, a local type name read as the type it stands for."""
-    local = sorted(n for n, a in r.aliases["fields"].items() if a["to"] == key)
-    expr = _chain([(_note(x), _note(x)) for x in (key, *local)]) if local else _note(key)
+    names = _names(r, key)
+    expr = _chain([(_note(x), _note(x)) for x in names]) if len(names) > 1 else _note(key)
     if key == "type" and r.aliases["types"]:
         expr = _chain([(f"{expr} == {_js(n)}", _js(a["to"])) for n, a in sorted(r.aliases["types"].items())], last=expr)
     return expr
@@ -217,7 +222,7 @@ def _holds(read: str, v) -> str:
     """The test that the key read as `read` holds v. A date compares its text, since == on dates is also true on a
     datetime of that day; a datetime compares the instant, whatever the viewer's zone (a datetime a note writes
     without an offset is read by Obsidian in the viewer's zone); null is also true for a note that has no such key,
-    where lint asks for the key to be present."""
+    where lint asks for the key to be present (_test reads a null through _null, not through _holds)."""
     if isinstance(v, datetime):
         return f'if({read}.isType("date"), ({read} - {_lit(v)}).milliseconds == 0, false)'
     if isinstance(v, date):
@@ -225,12 +230,22 @@ def _holds(read: str, v) -> str:
     return f"{read} == {_lit(v)}"
 
 
+def _null(r: Resolved, key: str) -> str:
+    """The test that the key holds null: each of its names (_names) tested on its own, since the _read chain ends in
+    "" and "" == null is false."""
+    names = _names(r, key)
+    tests = " && ".join(f"{_note(n)} == null" for n in names)
+    return f"({tests})" if len(names) > 1 else tests
+
+
 def _test(r: Resolved, frm: dict) -> str:
     """A value alias's `from`, resolved at load (SDR-0027), as a test of the note: each key read through its local
-    names (_read) and tested by the kind of its value (_holds). A null `from` value, `== null`, is also true for a
-    note that has no such key, where lint's resolve_aliases asks for the key to be present; a datetime a note writes
-    without an offset is read by Obsidian in the viewer's zone."""
-    return " && ".join(_holds(_read(r, k), v) for k, v in frm.items())
+    names (_read) and tested by the kind of its value (_holds); a null value tests each name of the key (_null).
+    Three differences from lint's resolve_aliases: a null `from` value is also true for a note that has none of the
+    key's names, where lint asks for the key to be present; it is false for a note that writes the declared key as
+    null and a local name with a value, where lint keeps the declared key's null and matches; and a datetime a note
+    writes without an offset is read by Obsidian in the viewer's zone."""
+    return " && ".join(_null(r, k) if v is None else _holds(_read(r, k), v) for k, v in frm.items())
 
 
 def unsupported(r: Resolved | None) -> list[dict]:
@@ -703,6 +718,23 @@ def test_a_null_from_is_tested_with_null(tmp_path, capsys):
     present: the known difference."""
     assert _value_formula(tmp_path, capsys, "{ from: { k: null }, to: { distillation_status: pending } }") == _from_is(
         'note["k"] == null')
+
+
+def test_a_null_from_on_a_key_with_local_names_tests_each_name(tmp_path, capsys):
+    """A chain of the names ends in "" and "" == null is false, so each name is tested on its own, the declared key
+    then the local names in sorted order. Differences from lint: also true for a note with none of the names; false
+    for a note that writes the declared key as null and a local name with a value, where lint matches."""
+    base, raw = _base_of(_with_profile(tmp_path, "aliases:\n  fields: { caduca: stale_after, vence: stale_after }\n"
+                                                 "  values:\n    - { from: { stale_after: null }, "
+                                                 "to: { distillation_status: pending } }\n"), capsys)
+    assert base["formulas"]["okf_distillation_status"] == _from_is(
+        '(note["stale_after"] == null && note["caduca"] == null && note["vence"] == null)')
+    assert "None" not in raw
+    b2 = _with_profile(tmp_path / "one", "aliases:\n  fields: { caduca: stale_after }\n"
+                                         "  values:\n    - { from: { stale_after: null }, "
+                                         "to: { distillation_status: pending } }\n")
+    assert _base_of(b2, capsys)[0]["formulas"]["okf_distillation_status"] == _from_is(
+        '(note["stale_after"] == null && note["caduca"] == null)')
 
 
 def test_a_date_from_compares_its_text(tmp_path, capsys):
