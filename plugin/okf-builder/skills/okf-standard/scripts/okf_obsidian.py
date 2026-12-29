@@ -20,13 +20,14 @@ Usage:
   base/profile.md). A view column or filter on a field the profile gives local names to (field aliases, value aliases
   whose `to` sets it) reads the formula okf_<field>: the declared field, else each local name in sorted order, each
   value alias written as a test of its `from` as resolved at load, each key read through its local names (SDR-0027),
-  by the kind of its value (_test); a value alias whose `from` holds the field itself is tested before it, as lint
-  replaces it. A value alias holding a map, or a list holding a list, a map, a null or a date, in its `from` or in a
-  `to` the views read, has no expression: it is written into no formula, and one line on stderr names it. Decisions
-  takes every type that is a Decision: Decision, the types that extend it (Architecture Decision, a bundle's local
-  decision types) and the type aliases of each; By type and the type columns read okf_type, which maps each type
-  alias to its declared type. generated.by and generated.at are nested keys and are read as written, not through
-  aliases. A bundle whose profile has none of these gets KNOWLEDGE_BASE byte for byte.
+  by the kind of its value (_test; `==` is strict, unlike lint's string match); a value alias whose `from` holds the
+  field itself is tested before it, as lint replaces it. A value alias holding a map, or a list holding a list, a
+  map, a null or a date, in its `from` or in a `to` the views read, has no expression: it is written into no
+  formula, and one line on stderr names it. Decisions takes every type that is a Decision: Decision, the types that
+  extend it (Architecture Decision, a bundle's local decision types) and the type aliases of each; By type and the
+  type columns read okf_type, which maps each type alias to its declared type. generated.by and generated.at are
+  nested keys and are read as written, not through aliases. A bundle whose profile has none of these gets
+  KNOWLEDGE_BASE byte for byte.
 - A Domain Profile that cannot be read (any PROFILE_* finding), or a bundle that is not knowledge/3.0, gets the views
   with the built-in names and one line on stderr saying so.
 - Never overwrites an existing file unless given --force; prints `created <path>`, `rewritten <path>` (with --force)
