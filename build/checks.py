@@ -371,7 +371,7 @@ def profile_migration(tmp: Path) -> None:
 def m365(tmp: Path) -> None:
     """M365 export: within the companion limit, okf-capture carrying decision.md and okf-distill pointing to that
     copy, each exported skill self-contained, its okf_migrate.py migrating
-    the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's projection, its okf-init
+    the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's projection and req-0001's handoff, its okf-init
     shipping a running okf_obsidian.py whose last line is the 'Rename vault' warning and carrying step 7's sentence
     on it, as the source does, and its okf-lint reporting the fragment and question codes; its okf-review
     carrying the note in place of the review page item, okf_viewer named nowhere in the package, and the export
@@ -429,7 +429,9 @@ def m365(tmp: Path) -> None:
     report = json.loads(uv(projection, EX, "--json"))
     slugs = [p["slug"] for p in report["projections"]]
     expect(slugs == ["onboarding-brief"] and report["findings"] == [], report)
-    print("exported okf_projection.py checks", slugs, "with no findings")
+    req = json.loads(uv(projection, EX / _EX_OPEN, "--json"))
+    expect([p["slug"] for p in req["projections"]] == ["handoff"] and req["findings"] == [], req)
+    print("exported okf_projection.py checks", slugs, f"and {_EX_OPEN}'s handoff with no findings")
 
     expect("scripts/okf_obsidian.py" in text(M365 / "okf-init" / "SKILL.md")
            and (ROOT / init / "okf_obsidian.py").is_file(), "okf-init: names okf_obsidian.py but does not ship it")
@@ -2423,7 +2425,8 @@ def viewer(tmp: Path) -> None:
 def dogfood(tmp: Path) -> None:
     """dogfood state of examples/knowledge: only its 3 known warnings; every fragment is a Knowledge Fragment
     with a distillation_status, aliases resolved; the mapped question Runbook.owner has exactly one gap; its one
-    projection, onboarding-brief, has no findings; its two Request instances, req-0001 open and req-0002 closed,
+    projection, onboarding-brief, has no findings, nor has req-0001's handoff, whose ref into the domain bundle warns
+    PROJ_DRIFT once ADR-0001 is edited on a copy; its two Request instances, req-0001 open and req-0002 closed,
     with the traces of the closing in the parent; the audit finds nothing, and an edit planted after closed_at is
     its one EDITED_AFTER_CLOSE; req-0002 reopened on a copy and closed again by okf_close.py gives the example
     byte for byte; okf-review names EDITED_AFTER_CLOSE"""
@@ -2468,6 +2471,7 @@ def dogfood(tmp: Path) -> None:
     left = {k: report[k] for k in ("not_checked", "to_recompute", "frozen") if report[k]}
     expect(not left, left)
     print("projections", slugs, "with no findings")
+    _parent_ref_drift(tmp)
 
     _closing_traces(bundle)
     _closed_edits(tmp)
@@ -2475,6 +2479,27 @@ def dogfood(tmp: Path) -> None:
     expect("EDITED_AFTER_CLOSE" in text(PLUGIN / "skills" / "okf-review" / "SKILL.md"),
            "okf-review does not name EDITED_AFTER_CLOSE")
     print("okf-review names EDITED_AFTER_CLOSE")
+
+
+_EX_OPEN = "requests/req-0001"
+_EX_ADR = "base/decisions/architecture/ADR-0001-adopt-kafka.md"
+
+
+def _parent_ref_drift(tmp: Path) -> None:
+    """req-0001's handoff cites ADR-0001 of the domain bundle with bundle: ../.. (SDR-0031): no finding on the
+    example, and PROJ_DRIFT naming the ref on a copy whose ADR-0001 gained a byte."""
+    out = uv(S / "okf_projection.py", EX / _EX_OPEN)
+    expect(out.splitlines() == ["1 projections · 0 errors · 0 warnings"], out)
+    copy = tmp / "parent-ref-drift" / "knowledge"
+    shutil.copytree(ROOT / EX, copy)
+    with (copy / _EX_ADR).open("ab") as f:
+        f.write(b"\n")
+    out = uv(S / "okf_projection.py", copy / _EX_OPEN)
+    lines = out.splitlines()
+    expect(len(lines) == 2 and lines[0].startswith(f"WARN PROJ_DRIFT handoff: refs[0] ../..:/{_EX_ADR} changed since its "
+                                                   "hash was recorded")
+           and lines[1] == "1 projections · 0 errors · 1 warnings", out)
+    print(f"{_EX_OPEN}'s handoff: no finding; ADR-0001 edited on a copy:", lines[0].split(" (")[0])
 
 
 _EX_REQ = "requests/req-0002"

@@ -14,6 +14,12 @@ Usage:
 - Checks the keys of SDR-0015 decision 2 (PROJ_NO_MANIFEST, PROJ_BAD_YAML, PROJ_MISSING_KEY, PROJ_BAD_VALUE), that
   each ref exists (PROJ_REF_MISSING) and the dependency rule of decision 3 (PROJ_DEPENDENCY). A ref is a bundle path
   `/base/...` or `/projections/<slug>[/<file>]`; a projection ref takes the lifecycle of the projection it names.
+- A parent ref (SDR-0031), `{ bundle: ../.., path: /base/..., sha256: ... }` in an operational instance, names a concept
+  under /base/ of the parent or an ancestor reached by following `parent` from the root index.md; `bundle` is written
+  as that chain spells it (`../..`, `../../../..`), else PROJ_BAD_VALUE, as on a bundle with no parent that is not
+  closed. While the instance is not closed it is checked like any ref, in the bundle it names; once closed only its
+  shape and its sha256 are checked, and in an extracted instance (closed, no parent) `bundle` is `..` segments, never
+  resolved. A ref without `bundle` is read in this bundle, as always.
 - Drift by nature (decision 4), the warning PROJ_DRIFT: a composed ref whose SHA-256 (the file's bytes; for a
   projection directory, its content.md) is not the recorded one; a rendered projection whose `render`, run with
   --run-render, writes a file into $OKF_PROJECTION_OUT that differs from the file of the same relative path in the
@@ -24,7 +30,8 @@ Usage:
   listed under to_recompute, for a person; frozen ones under frozen, not checked for drift.
 - --record-hashes SLUG writes each ref's current sha256 into a composed projection's projection.yaml in place, every
   other byte left as it was; exit 2, changing nothing, when the slug is not a composed projection, is frozen, its
-  manifest has errors besides its sha256 values, or a ref is not a one-line `{ path: ..., sha256: ... }` flow map.
+  manifest has errors besides its sha256 values, a ref is not a one-line `{ path: ..., sha256: ... }` flow map (with
+  `bundle` for a parent ref), or a parent ref is in a closed instance or names no bundle of the parent chain.
 - Exit: 2 without a bundle; 1 if any error, or any warning with --strict; else 0.
 """
 from __future__ import annotations
@@ -33,16 +40,18 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from okf_common import PROJECTIONS_DIR, find_bundle, yaml  # noqa: E402
+from okf_common import PROJECTIONS_DIR, find_bundle, root_frontmatter, yaml  # noqa: E402
 from okf_lint import mask_secrets  # noqa: E402
 
 MANIFEST = "projection.yaml"
@@ -51,6 +60,8 @@ LIFECYCLES = ("canonical", "deliverable", "transient")  # ordered from the most 
 NATURES = ("rendered", "composed", "recomputable")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 REF_RE = re.compile(r"^/(?:base/[^/].*|projections/[^/]+(?:/.*)?)$")
+BASE_REF_RE = re.compile(r"^/base/[^/].*$")
+DOTS_RE = re.compile(r"^\.\.(?:/\.\.)*$")
 RENDER_TIMEOUT = 120
 KILL_WAIT = 5  # seconds to read what a killed render left, before its pipes are closed
 RENDER_TAIL = 20  # last lines of a failed render's output kept in the finding
@@ -69,6 +80,73 @@ def sha256(path: Path) -> str:
 
 def ref_path(ref) -> object:
     return ref.get("path") if isinstance(ref, dict) else ref
+
+
+@dataclass
+class Parents:
+    """Where the bundle checked sits (SDR-0031): whether its root index.md names a parent, whether it is closed, and
+    each bundle up its parent chain under the spelling a parent ref gives it (../.., ../../../..), resolved on disk."""
+    has_parent: bool
+    closed: bool
+    chain: dict[str, Path]
+
+
+def parents_of(bundle: Path) -> Parents:
+    """Follow `parent` from the bundle's root index.md, then from each bundle reached; the chain ends at a bundle with
+    no parent, a parent that cannot be read or has no index.md, or a loop."""
+    fm = root_frontmatter(bundle)
+    chain: dict[str, Path] = {}
+    cur = bundle.resolve()
+    seen, spelled = {cur}, ""
+    while True:
+        par = root_frontmatter(cur).get("parent")
+        if not isinstance(par, str) or not par.strip():
+            break
+        try:
+            nxt = (cur / par).resolve()
+            if nxt in seen or not (nxt / "index.md").is_file():
+                break
+        except (OSError, RuntimeError, ValueError):
+            break
+        spelled = posixpath.normpath(posixpath.join(spelled, par) if spelled else par)
+        chain[spelled] = nxt
+        seen.add(nxt)
+        cur = nxt
+    return Parents(fm.get("parent") not in (None, ""), fm.get("state") == "closed", chain)
+
+
+def is_parent_ref(ref) -> bool:
+    return isinstance(ref, dict) and "bundle" in ref
+
+
+def ref_label(ref) -> object:
+    """How a finding names a ref: its path, or bundle:path for a parent ref."""
+    return f"{ref['bundle']}:{ref.get('path')}" if is_parent_ref(ref) else ref_path(ref)
+
+
+def parent_bundle(value, parents: Parents) -> tuple[Path | None, str | None]:
+    """The bundle a parent ref names, resolved (None when the instance is closed: its parent refs are not resolved),
+    or why its `bundle` is PROJ_BAD_VALUE (SDR-0031 decisions 2 and 6)."""
+    spelled = (value.rstrip("/") or value) if isinstance(value, str) else None
+    if not parents.has_parent:
+        if not parents.closed:
+            return None, "names a parent, but this bundle has no parent (SDR-0031 decision 2)"
+        if spelled is None or not DOTS_RE.match(spelled):
+            return None, "is not a relative path of '..' segments (SDR-0031 decision 6)"
+        return None, None
+    if spelled not in parents.chain:
+        return None, ("is not the parent or an ancestor of this bundle, as its parent chain spells it "
+                      "(SDR-0031 decision 2)")
+    return (None if parents.closed else parents.chain[spelled]), None
+
+
+def ref_file(bundle: Path, ref, parents: Parents) -> Path | None:
+    """The file a composed ref's hash is taken from, in the bundle the ref names; None for a parent ref of a closed
+    instance, which is never resolved."""
+    if not is_parent_ref(ref):
+        return hashed_file(bundle, ref["path"])
+    where, _ = parent_bundle(ref["bundle"], parents)
+    return None if where is None else where.joinpath(*ref["path"].lstrip("/").split("/"))
 
 
 def ref_target(bundle: Path, path: str) -> tuple[Path, str | None]:
@@ -108,7 +186,8 @@ def _missing(m: dict, key: str) -> bool:
     return m.get(key) in (None, "", [], {})
 
 
-def check_manifest(bundle: Path, slug: str, m: dict, lifecycles: dict[str, str | None]) -> list[dict]:
+def check_manifest(bundle: Path, slug: str, m: dict, lifecycles: dict[str, str | None],
+                   parents: Parents | None = None) -> list[dict]:
     """The findings of one parsed manifest; a finding about a ref's sha256 value carries sha_only=True."""
     out: list[dict] = []
 
@@ -154,6 +233,11 @@ def check_manifest(bundle: Path, slug: str, m: dict, lifecycles: dict[str, str |
         return out
     for i, ref in enumerate(refs):
         path = ref_path(ref)
+        if is_parent_ref(ref):
+            if parents is None:
+                parents = parents_of(bundle)
+            _check_parent_ref(i, ref, nature, parents, add)
+            continue
         if not isinstance(path, str) or not REF_RE.match(path) or ".." in path.split("/"):
             add("PROJ_BAD_VALUE", f"refs[{i}] path '{path}' is not a bundle path under /base/ or /projections/")
             continue
@@ -179,6 +263,32 @@ def check_manifest(bundle: Path, slug: str, m: dict, lifecycles: dict[str, str |
             add("PROJ_DEPENDENCY", f"refs[{i}] {path}: a {lifecycle} projection cannot reference the {target_lc} "
                                    f"projection '{ref_slug}' (SDR-0015 decision 3)")
     return out
+
+
+def _check_parent_ref(i: int, ref: dict, nature, parents: Parents, add) -> None:
+    """A parent ref (SDR-0031): its bundle against the parent chain, its path under /base/, its sha256 and, while the
+    instance is not closed, that it exists in the bundle it names; each finding goes through add."""
+    where, why = parent_bundle(ref["bundle"], parents)
+    path, label = ref.get("path"), ref_label(ref)
+    if why:
+        add("PROJ_BAD_VALUE", f"refs[{i}] bundle '{ref['bundle']}' {why}")
+        return
+    if not isinstance(path, str) or not BASE_REF_RE.match(path) or ".." in path.split("/"):
+        add("PROJ_BAD_VALUE", f"refs[{i}] {label}: a ref with bundle names a path under /base/ of that bundle "
+                              "(SDR-0031 decision 3)")
+        return
+    if "sha256" in ref:
+        if not isinstance(ref["sha256"], str) or not SHA_RE.match(ref["sha256"]):
+            add("PROJ_BAD_VALUE", f"refs[{i}].sha256 of {label} is not 64 lowercase hex characters", sha_only=True)
+    elif nature == "composed":
+        add("PROJ_MISSING_KEY", f"refs[{i}].sha256 missing for {label} (required on a composed projection)")
+    if where is None:
+        return
+    target = where.joinpath(*path.lstrip("/").split("/"))
+    if not target.exists():
+        add("PROJ_REF_MISSING", f"refs[{i}] {label} does not exist")
+    elif nature == "composed" and not target.is_file():
+        add("PROJ_REF_MISSING", f"refs[{i}] {label}: no file to hash (a directory)")
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess | None:
@@ -278,13 +388,19 @@ def run_render(bundle: Path, slug: str, command: str, lifecycle: str | None = No
     return findings
 
 
-def composed_drift(bundle: Path, slug: str, m: dict) -> list[dict]:
+def composed_drift(bundle: Path, slug: str, m: dict, parents: Parents | None = None) -> list[dict]:
+    """PROJ_DRIFT for each ref whose file, in the bundle it names, differs from its recorded hash; a parent ref of a
+    closed instance is not checked (SDR-0031 decision 6)."""
+    parents = parents_of(bundle) if parents is None else parents
     out = []
     for i, ref in enumerate(m["refs"]):
-        now = sha256(hashed_file(bundle, ref["path"]))
+        f = ref_file(bundle, ref, parents)
+        if f is None:
+            continue
+        now = sha256(f)
         if now != ref["sha256"]:
             out.append({"code": "PROJ_DRIFT", "level": "WARN", "slug": slug,
-                        "message": f"refs[{i}] {ref['path']} changed since its hash was recorded "
+                        "message": f"refs[{i}] {ref_label(ref)} changed since its hash was recorded "
                                    f"(recorded {ref['sha256'][:12]}, now {now[:12]})"})
     return out
 
@@ -293,6 +409,7 @@ def check(bundle: Path, run_render_flag: bool = False) -> dict:
     report: dict = {"bundle": str(bundle), "projections": [], "findings": [], "not_checked": [],
                     "to_recompute": [], "frozen": [], "notices": []}
     found = slugs(bundle)
+    parents = parents_of(bundle)
     manifests: dict[str, dict | None] = {}
     for slug in found:
         m, err = load_manifest(bundle / PROJECTIONS_DIR / slug)
@@ -307,7 +424,7 @@ def check(bundle: Path, run_render_flag: bool = False) -> dict:
                                       "nature": m.get("nature") if m else None, "frozen": frozen})
         if m is None:
             continue
-        own = check_manifest(bundle, slug, m, lifecycles)
+        own = check_manifest(bundle, slug, m, lifecycles, parents)
         report["findings"] += own
         nature = m.get("nature")
         if frozen:
@@ -321,7 +438,7 @@ def check(bundle: Path, run_render_flag: bool = False) -> dict:
         if own:
             continue  # a manifest with errors is not checked for drift
         if nature == "composed":
-            report["findings"] += composed_drift(bundle, slug, m)
+            report["findings"] += composed_drift(bundle, slug, m, parents)
         elif nature == "rendered":
             if run_render_flag:
                 report["findings"] += run_render(bundle, slug, m["render"], m.get("lifecycle"))
@@ -350,7 +467,8 @@ def record_hashes(bundle: Path, slug: str) -> list[tuple[str, str]]:
         raise Refused(f"{slug} is frozen: it keeps its last state")
     lifecycles = {s: (mm.get("lifecycle") if mm else None) for s in slugs(bundle)
                   for mm in [load_manifest(bundle / PROJECTIONS_DIR / s)[0]]}
-    errors = [f for f in check_manifest(bundle, slug, m, lifecycles) if not f.get("sha_only")]
+    parents = parents_of(bundle)
+    errors = [f for f in check_manifest(bundle, slug, m, lifecycles, parents) if not f.get("sha_only")]
     if errors:
         raise Refused(f"{slug}: fix its manifest first: " + "; ".join(f"{f['code']} {f['message']}" for f in errors))
     f = pdir / MANIFEST
@@ -360,16 +478,22 @@ def record_hashes(bundle: Path, slug: str) -> list[tuple[str, str]]:
     edits, recorded = [], []
     for i, (item, ref) in enumerate(zip(refs_node.value, m["refs"])):
         keys = ([k.value for k, _ in item.value] if isinstance(item, yaml.MappingNode) else [])
-        if (not isinstance(item, yaml.MappingNode) or not item.flow_style or sorted(keys) != ["path", "sha256"]
+        wanted = ["bundle", "path", "sha256"] if is_parent_ref(ref) else ["path", "sha256"]
+        shape = ", ".join(f"{k}: ..." for k in wanted)
+        if (not isinstance(item, yaml.MappingNode) or not item.flow_style or sorted(keys) != wanted
                 or item.start_mark.line != item.end_mark.line):
-            raise Refused(f"{slug}: refs[{i}] {ref_path(ref)} is not a one-line {{ path: ..., sha256: ... }} flow map")
+            raise Refused(f"{slug}: refs[{i}] {ref_label(ref)} is not a one-line {{ {shape} }} flow map")
         node = next(v for k, v in item.value if k.value == "sha256")
         if not isinstance(node, yaml.ScalarNode):
-            raise Refused(f"{slug}: refs[{i}] {ref['path']}: sha256 is not a scalar")
-        now = sha256(hashed_file(bundle, ref["path"]))
+            raise Refused(f"{slug}: refs[{i}] {ref_label(ref)}: sha256 is not a scalar")
+        target = ref_file(bundle, ref, parents)
+        if target is None:
+            raise Refused(f"{slug}: refs[{i}] {ref_label(ref)}: this instance is closed, so its parent refs keep the "
+                          "hashes recorded when its work was done (SDR-0031 decision 6)")
+        now = sha256(target)
         quote = node.style if node.style in ('"', "'") else ('"' if now.isdigit() else "")  # all digits reads as a number
         edits.append((node.start_mark.index, node.end_mark.index, f"{quote}{now}{quote}"))
-        recorded.append((ref["path"], now))
+        recorded.append((ref_label(ref), now))
     for start, end, new in sorted(edits, reverse=True):
         text = text[:start] + new + text[end:]
     after = yaml.safe_load(text)
@@ -756,6 +880,288 @@ def test_json_shape_and_exit(tmp_path, capsys):
     assert d["findings"] == [{"code": "PROJ_NO_MANIFEST", "level": "ERROR", "slug": "x",
                               "message": "no projection.yaml in projections/x/"}]
     assert d["not_checked"] == ["r"] and d["to_recompute"] == ["m"] and d["frozen"] == []
+
+
+# Parent refs (SDR-0031): D is _bundle's domain bundle, with base/domain/alpha.md; I an instance at
+# D/requests/req-1 with base/domain/beta.md, which D does not have, and a sibling req-2; J an instance at
+# I/tasks/t-1, whose parent is I. No instance holds a copy of what a parent ref names.
+HEX = "a" * 64
+
+
+def _instance(root: Path, state: str = "open", parent: str | None = "../..") -> Path:
+    (root / "projections").mkdir(parents=True, exist_ok=True)
+    (root / "index.md").write_text('---\nokf_version: "0.2"\nokf_profile: "knowledge/3.0"\nkind: Request\n'
+                                   f"state: {state}\n" + (f"parent: {parent}\n" if parent else "") + "---\n\n# Req\n",
+                                   encoding="utf-8")
+    return root
+
+
+def _tree(tmp: Path, state: str = "open") -> tuple[Path, Path, Path]:
+    d = _bundle(tmp)
+    i = _instance(d / "requests" / "req-1", state)
+    _instance(d / "requests" / "req-2")
+    (i / "base" / "domain").mkdir(parents=True)
+    (i / "base" / "domain" / "beta.md").write_text("---\ntype: Term\ntitle: Beta\n---\n\nBeta.\n", encoding="utf-8")
+    j = _instance(i / "tasks" / "t-1")
+    return d, i, j
+
+
+def _project(bundle: Path, slug: str, text: str) -> Path:
+    (bundle / "projections" / slug).mkdir(parents=True, exist_ok=True)
+    f = bundle / "projections" / slug / MANIFEST
+    f.write_text(text, encoding="utf-8")
+    return f
+
+
+def _composed(*refs: str) -> str:
+    return _canonical("\n" + "".join(f"  - {r}\n" for r in refs), nature="composed")
+
+
+def _found(r: dict) -> list[tuple[str, str]]:
+    return [(f["code"], f["message"]) for f in r["findings"]]
+
+
+def test_a_parent_ref_in_an_open_instance_is_read_in_the_parent(tmp_path, capsys):
+    d, i, _ = _tree(tmp_path)
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {_sha(d, 'base/domain/alpha.md')} }}"))
+    assert check(i)["findings"] == []
+    assert main([str(i)]) == 0 and main([str(i), "--strict"]) == 0
+    capsys.readouterr()
+
+
+def test_a_parent_ref_that_drifted_is_proj_drift_naming_its_bundle(tmp_path, capsys):
+    d, i, _ = _tree(tmp_path)
+    old = _sha(d, "base/domain/alpha.md")
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {old} }}"))
+    (d / "base" / "domain" / "alpha.md").write_text("Alpha, edited.\n", encoding="utf-8")
+    new = _sha(d, "base/domain/alpha.md")
+    assert check(i)["findings"] == [{"code": "PROJ_DRIFT", "level": "WARN", "slug": "handoff", "message":
+                                     f"refs[0] ../..:/base/domain/alpha.md changed since its hash was recorded "
+                                     f"(recorded {old[:12]}, now {new[:12]})"}]
+    assert main([str(i)]) == 0 and main([str(i), "--strict"]) == 1
+    capsys.readouterr()
+    assert main([str(i), "--json"]) == 0
+    [f] = json.loads(capsys.readouterr().out)["findings"]
+    assert set(f) == {"code", "level", "slug", "message"} and f["message"].startswith("refs[0] ../..:/base/")
+
+
+def test_a_parent_ref_to_a_missing_path_is_proj_ref_missing_naming_bundle_and_path(tmp_path):
+    _, i, _ = _tree(tmp_path)
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /base/nope.md, sha256: {HEX} }}"))
+    assert _found(check(i)) == [("PROJ_REF_MISSING", "refs[0] ../..:/base/nope.md does not exist")]
+
+
+def test_a_composed_parent_ref_without_sha256_is_proj_missing_key(tmp_path):
+    _, i, _ = _tree(tmp_path)
+    _project(i, "handoff", _composed("{ bundle: ../.., path: /base/domain/alpha.md }"))
+    assert _found(check(i)) == [("PROJ_MISSING_KEY", "refs[0].sha256 missing for ../..:/base/domain/alpha.md "
+                                                     "(required on a composed projection)")]
+
+
+def test_a_rendered_parent_ref_records_no_hash(tmp_path):
+    _, i, _ = _tree(tmp_path)
+    _project(i, "r", _canonical("[{ bundle: ../.., path: /base/domain/alpha.md }]"))
+    r = check(i)
+    assert r["findings"] == [] and r["not_checked"] == ["r"]
+
+
+def test_a_parent_ref_names_the_parents_base_only(tmp_path):
+    _, i, _ = _tree(tmp_path)
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /projections/x, sha256: {HEX} }}"))
+    assert _found(check(i)) == [("PROJ_BAD_VALUE", "refs[0] ../..:/projections/x: a ref with bundle names a path "
+                                                   "under /base/ of that bundle (SDR-0031 decision 3)")]
+
+
+NOT_IN_CHAIN = "is not the parent or an ancestor of this bundle, as its parent chain spells it (SDR-0031 decision 2)"
+
+
+def _outside_the_chain(bundle: Path) -> list[tuple[str, str]]:
+    _project(bundle, "handoff", _composed(*(f"{{ bundle: {b}, path: /base/domain/alpha.md, sha256: {HEX} }}"
+                                            for b in ("../../..", "../req-2", "/abs", "3"))))
+    return _found(check(bundle))
+
+
+def test_a_bundle_outside_the_parent_chain_is_proj_bad_value(tmp_path):
+    _, i, _ = _tree(tmp_path)
+    assert _outside_the_chain(i) == [("PROJ_BAD_VALUE", f"refs[0] bundle '../../..' {NOT_IN_CHAIN}"),
+                                     ("PROJ_BAD_VALUE", f"refs[1] bundle '../req-2' {NOT_IN_CHAIN}"),
+                                     ("PROJ_BAD_VALUE", f"refs[2] bundle '/abs' {NOT_IN_CHAIN}"),
+                                     ("PROJ_BAD_VALUE", f"refs[3] bundle '3' {NOT_IN_CHAIN}")]
+
+
+def test_a_state_its_kind_adds_before_closed_checks_parent_refs_as_open(tmp_path):
+    d, i, _ = _tree(tmp_path, state="in-review")
+    old = _sha(d, "base/domain/alpha.md")
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {old} }}",
+                                     f"{{ bundle: ../.., path: /base/domain/gone.md, sha256: {old} }}"))
+    (d / "base" / "domain" / "alpha.md").write_text("Alpha, edited.\n", encoding="utf-8")
+    assert _found(check(i)) == [("PROJ_REF_MISSING", "refs[1] ../..:/base/domain/gone.md does not exist")]
+    (i / "projections" / "handoff" / MANIFEST).write_text(_composed(
+        f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {old} }}"), encoding="utf-8")
+    assert [f["code"] for f in check(i)["findings"]] == ["PROJ_DRIFT"]
+
+
+def test_a_parent_ref_in_a_nested_instance_is_read_in_its_parent(tmp_path):
+    _, i, j = _tree(tmp_path)
+    _project(j, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/beta.md, sha256: {_sha(i, 'base/domain/beta.md')} }}"))
+    assert check(j)["findings"] == []
+    _project(j, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {HEX} }}"))
+    assert _found(check(j)) == [("PROJ_REF_MISSING", "refs[0] ../..:/base/domain/alpha.md does not exist")]
+
+
+def test_a_parent_ref_reaches_the_grandparent_by_following_parent_twice(tmp_path):
+    d, _, j = _tree(tmp_path)
+    _project(j, "handoff", _composed(f"{{ bundle: ../../../.., path: /base/domain/alpha.md, sha256: {_sha(d, 'base/domain/alpha.md')} }}"))
+    assert check(j)["findings"] == []
+
+
+def test_a_parent_ref_in_a_domain_bundle_is_proj_bad_value(tmp_path):
+    d, _, _ = _tree(tmp_path)
+    _project(d, "handoff", _composed(*(f"{{ bundle: {b}, path: /base/domain/alpha.md, sha256: {HEX} }}"
+                                       for b in ("../..", "3"))))
+    no_parent = "names a parent, but this bundle has no parent (SDR-0031 decision 2)"
+    assert _found(check(d)) == [("PROJ_BAD_VALUE", f"refs[0] bundle '../..' {no_parent}"),
+                                ("PROJ_BAD_VALUE", f"refs[1] bundle '3' {no_parent}")]
+
+
+def test_a_closed_instance_does_not_check_a_parent_ref_for_drift(tmp_path):
+    d, i, _ = _tree(tmp_path, state="closed")
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {_sha(d, 'base/domain/alpha.md')} }}"))
+    (d / "base" / "domain" / "alpha.md").write_text("Alpha, edited after the close.\n", encoding="utf-8")
+    assert check(i)["findings"] == []
+
+
+def test_a_closed_instance_does_not_check_that_a_parent_ref_exists(tmp_path):
+    _, i, _ = _tree(tmp_path, state="closed")
+    _project(i, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/gone.md, sha256: {HEX} }}"))
+    assert check(i)["findings"] == []
+
+
+def test_a_closed_instance_checks_a_parent_refs_sha256(tmp_path):
+    _, i, _ = _tree(tmp_path, state="closed")
+    _project(i, "handoff", _composed("{ bundle: ../.., path: /base/domain/alpha.md }",
+                                     "{ bundle: ../.., path: /base/domain/alpha.md, sha256: ABC }"))
+    assert _found(check(i)) == [
+        ("PROJ_MISSING_KEY", "refs[0].sha256 missing for ../..:/base/domain/alpha.md (required on a composed projection)"),
+        ("PROJ_BAD_VALUE", "refs[1].sha256 of ../..:/base/domain/alpha.md is not 64 lowercase hex characters")]
+
+
+def test_a_closed_instance_still_checks_a_parent_refs_bundle_against_the_chain(tmp_path):
+    _, i, _ = _tree(tmp_path, state="closed")
+    assert _outside_the_chain(i) == [("PROJ_BAD_VALUE", f"refs[0] bundle '../../..' {NOT_IN_CHAIN}"),
+                                     ("PROJ_BAD_VALUE", f"refs[1] bundle '../req-2' {NOT_IN_CHAIN}"),
+                                     ("PROJ_BAD_VALUE", f"refs[2] bundle '/abs' {NOT_IN_CHAIN}"),
+                                     ("PROJ_BAD_VALUE", f"refs[3] bundle '3' {NOT_IN_CHAIN}")]
+
+
+def _extracted(tmp: Path) -> Path:
+    x = _instance(tmp / "far" / "req-9", state="closed", parent=None)
+    assert not (x / ".." / ".." / "base").exists()
+    return x
+
+
+def test_an_extracted_instance_checks_a_parent_ref_for_its_shape_only(tmp_path):
+    x = _extracted(tmp_path)
+    _project(x, "handoff", _composed(f"{{ bundle: ../.., path: /base/domain/alpha.md, sha256: {HEX} }}"))
+    assert check(x)["findings"] == []
+
+
+def test_an_extracted_instance_rejects_a_parent_ref_of_the_wrong_shape(tmp_path):
+    x = _extracted(tmp_path)
+    _project(x, "handoff", _composed(f"{{ bundle: ../x, path: /base/domain/alpha.md, sha256: {HEX} }}",
+                                     f"{{ bundle: /abs, path: /base/domain/alpha.md, sha256: {HEX} }}",
+                                     f"{{ bundle: 3, path: /base/domain/alpha.md, sha256: {HEX} }}",
+                                     f"{{ bundle: ../.., path: /projections/p, sha256: {HEX} }}",
+                                     "{ bundle: ../.., path: /base/domain/alpha.md }"))
+    dots = "is not a relative path of '..' segments (SDR-0031 decision 6)"
+    assert _found(check(x)) == [
+        ("PROJ_BAD_VALUE", f"refs[0] bundle '../x' {dots}"), ("PROJ_BAD_VALUE", f"refs[1] bundle '/abs' {dots}"),
+        ("PROJ_BAD_VALUE", f"refs[2] bundle '3' {dots}"),
+        ("PROJ_BAD_VALUE", "refs[3] ../..:/projections/p: a ref with bundle names a path under /base/ of that bundle "
+                           "(SDR-0031 decision 3)"),
+        ("PROJ_MISSING_KEY", "refs[4].sha256 missing for ../..:/base/domain/alpha.md (required on a composed projection)")]
+
+
+def test_a_closed_instance_checks_its_own_refs_as_before(tmp_path):
+    _, i, _ = _tree(tmp_path, state="closed")
+    _project(i, "own", _composed(f"{{ path: /base/domain/beta.md, sha256: {_sha(i, 'base/domain/beta.md')} }}"))
+    _project(i, "gone", _composed(f"{{ path: /base/domain/gone.md, sha256: {HEX} }}"))
+    (i / "base" / "domain" / "beta.md").write_text("Beta, edited.\n", encoding="utf-8")
+    assert [(f["code"], f["slug"]) for f in check(i)["findings"]] == [("PROJ_REF_MISSING", "gone"), ("PROJ_DRIFT", "own")]
+
+
+def test_record_hashes_writes_each_ref_from_the_bundle_it_names(tmp_path, capsys):
+    d, i, _ = _tree(tmp_path)
+    text = ("lifecycle: canonical\r\nnature: composed   # kept\r\nintent: x\r\nrefs:\r\n"
+            "  - { path: /base/domain/beta.md, sha256: \"" + "0" * 64 + "\" }  # own\r\n"
+            "  - {bundle: '../..',path: /base/domain/alpha.md,sha256: pending}\r\n")
+    f = _project(i, "handoff", "")
+    f.write_bytes(text.encode("utf-8"))
+    beta, alpha = _sha(i, "base/domain/beta.md"), _sha(d, "base/domain/alpha.md")
+    assert main([str(i), "--record-hashes", "handoff"]) == 0
+    assert f.read_bytes() == text.replace("0" * 64, beta).replace("pending", alpha).encode("utf-8")
+    assert capsys.readouterr().out == (f"recorded /base/domain/beta.md {beta}\nrecorded ../..:/base/domain/alpha.md "
+                                       f"{alpha}\n2 hashes recorded in projections/handoff/{MANIFEST}\n")
+    assert check(i)["findings"] == []
+
+
+def test_record_hashes_refuses_a_parent_ref_outside_the_chain_or_unresolved(tmp_path, capsys):
+    _, i, _ = _tree(tmp_path)
+    x = _extracted(tmp_path)
+    closed = _instance(tmp_path / "knowledge" / "requests" / "req-3", state="closed")
+    ref = "{ bundle: %s, path: /base/domain/alpha.md, sha256: pending }"
+    files = [_project(i, "sibling", _composed(ref % "../req-2")), _project(x, "handoff", _composed(ref % "../..")),
+             _project(closed, "handoff", _composed(ref % "../.."))]
+    before = [f.read_bytes() for f in files]
+    for bundle, slug in ((i, "sibling"), (x, "handoff"), (closed, "handoff")):
+        assert main([str(bundle), "--record-hashes", slug]) == 2, bundle
+    err = capsys.readouterr().err
+    assert f"sibling: fix its manifest first: PROJ_BAD_VALUE refs[0] bundle '../req-2' {NOT_IN_CHAIN}" in err
+    assert err.count("this instance is closed, so its parent refs keep the hashes recorded") == 2
+    assert [f.read_bytes() for f in files] == before
+
+
+def test_refs_without_bundle_read_the_same_in_a_domain_bundle_and_in_an_instance(tmp_path):
+    specs = {"c": _composed(f"{{ path: /base/domain/beta.md, sha256: {HEX} }}", "{ path: /base/domain/beta.md }"),
+             "m": _canonical("[/base/domain/gone.md, /projections/nowhere, /base/../x.md]"),
+             "d": "lifecycle: deliverable\nnature: recomputable\nintent: x\n"}
+    reports = []
+    for n, (state, parent) in enumerate((("open", None), ("open", "../.."), ("closed", "../.."), ("closed", None))):
+        root = _bundle(tmp_path / str(n))
+        b = _instance(root / "requests" / "req-1", state, parent) if parent else root
+        if state == "closed" and not parent:
+            b = _extracted(tmp_path / str(n))
+        (b / "base" / "domain").mkdir(parents=True, exist_ok=True)
+        (b / "base" / "domain" / "beta.md").write_text("Beta.\n", encoding="utf-8")
+        for slug, text in specs.items():
+            _project(b, slug, text)
+        reports.append({k: v for k, v in check(b).items() if k != "bundle"})
+    assert reports[0]["findings"] and all(r == reports[0] for r in reports), reports
+
+
+def test_a_parent_that_cannot_be_read_ends_the_chain_and_changes_nothing_without_bundle(tmp_path):
+    specs = {"r": _canonical(), "c": _composed(f"{{ path: /base/domain/alpha.md, sha256: {HEX} }}")}
+    want = None
+    for n, parent in enumerate((None, '"a\\0b"', "../locked/x", "x" * 300, "../..", "../l1/x")):
+        k = _bundle(tmp_path / str(n))
+        if parent:
+            (k / "index.md").write_text('---\nokf_version: "0.2"\nokf_profile: "knowledge/3.0"\nkind: Request\n'
+                                        f"state: open\nparent: {parent}\n---\n\n# Req\n", encoding="utf-8")
+        for slug, text in specs.items():
+            _project(k, slug, text)
+        locked = k.parent / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        (k.parent / "l1").symlink_to("l2")
+        (k.parent / "l2").symlink_to("l1")
+        try:
+            assert parents_of(k).chain == {}
+            report = {key: v for key, v in check(k).items() if key != "bundle"}
+            assert [path for path, _ in record_hashes(k, "c")] == ["/base/domain/alpha.md"], parent
+        finally:
+            locked.chmod(0o755)
+        want = report if want is None else want
+        assert report == want and report["findings"], (parent, report)
 
 
 def test_no_bundle_is_exit_2(tmp_path, capsys):
