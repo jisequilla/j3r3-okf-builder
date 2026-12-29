@@ -1087,6 +1087,128 @@ def _metric_wrong(distill: str, capture: str) -> list[str]:
     return wrong
 
 
+TICKETS = "okf-tickets"
+# The sentences okf-tickets holds word for word, each once (ADR-0046 decisions 5, 2 and 7)
+TICKETS_FIXED = (
+    "Create nothing in the tracker before the person approves the proposal.",
+    "A ref with bundle is what the work must respect: it never becomes a ticket.",
+    "Never read, sync or change a ticket's state: a delivery closes by distilling.",
+)
+# okf-tickets names no tracker (ADR-0046 decision 5, AGENTS.md rule 5): whole words, case ignored
+TICKETS_DENIED = re.compile(r"\b(jira|beads|bd|linear|github issues|asana|trello|azure boards)\b", re.I)
+
+
+def _skill_in_m365_agent(skill: str, config: dict, agent_package: Path) -> list[str]:
+    """What puts a skill among the M365 agent's skills: its config's agent_skills, or a copy in its package."""
+    found = []
+    if skill in config.get("agent_skills", []):
+        found.append(f"agent_skills names {skill}")
+    if (agent_package / "skills" / skill).exists():
+        found.append(f"{agent_package.name}/skills/{skill} exists")
+    return found
+
+
+def _tickets_counts(body: str) -> list[int]:
+    return [body.count(s) for s in TICKETS_FIXED]
+
+
+def tickets(tmp: Path) -> None:
+    """okf-tickets (ADR-0046): its three fixed sentences once each in the source, the Copilot pack, the Cowork
+    package and its standalone zip, the check failing on one removed and on one doubled; no tracker named in the
+    source, the check failing on 'Jira' and on 'bd' planted; in the Claude agent's skills, the check failing on it
+    removed; not among the M365 agent's skills nor named in its instructions, each check failing on its planted bug;
+    the M365 export printing 'skill okf-tickets: 0 companions' and its Cowork copy pointing to okf-projection's
+    okf_projection.py (reads the m365 and copilot steps' output)"""
+    import contextlib
+    import zipfile
+
+    sys.path.insert(0, str(ROOT / "build"))
+    import export_m365
+
+    source = PLUGIN / "skills" / TICKETS / "SKILL.md"
+    copies = {"source": text(source),
+              "Copilot pack": text(Path("dist/copilot/.github/skills") / TICKETS / "SKILL.md"),
+              "Cowork package": text(M365 / TICKETS / "SKILL.md")}
+    with zipfile.ZipFile(ROOT / "dist" / "m365" / "skills" / f"{TICKETS}.zip") as zf:
+        copies["standalone zip"] = zf.read("SKILL.md").decode("utf-8")
+    for where, body in copies.items():
+        counts = _tickets_counts(body)
+        expect(counts == [1, 1, 1], f"{TICKETS} in the {where}: the fixed sentences occur {counts} times, not once each")
+    first = TICKETS_FIXED[0]
+    expect(_tickets_counts(copies["source"].replace(first, "", 1)) != [1, 1, 1],
+           "the check misses a fixed sentence removed")
+    expect(_tickets_counts(copies["source"] + "\n" + first + "\n") != [1, 1, 1],
+           "the check misses a fixed sentence doubled")
+    print(f"{TICKETS}: its {len(TICKETS_FIXED)} fixed sentences occur once each in the {', '.join(copies)}; the check "
+          "fails on one removed and on one doubled")
+
+    def denied(body: str) -> list[str]:
+        return sorted({m.group(0).lower() for m in TICKETS_DENIED.finditer(body)})
+
+    found = denied(copies["source"])
+    expect(not found, f"{source} names a tracker: {found}")
+    for plant in ("Jira", "bd"):
+        expect(denied(copies["source"] + f"\nCreate the tickets with {plant}.\n"), f"the denylist misses {plant!r} planted")
+    print(f"{source} names no tracker; the check fails on 'Jira' and on 'bd' planted")
+
+    agent_md = ROOT / PLUGIN / "agents" / "knowledge-architect.md"
+    agent = export_m365.read_agent(agent_md)
+    expect(TICKETS in agent["claude_skills"], f"{TICKETS} is not in the Claude agent's skills: {agent['claude_skills']}")
+    config = json.loads(text(Path("build/m365-agent.json")))
+    apkg = ROOT / "dist" / "m365" / "agent-package"
+    found = _skill_in_m365_agent(TICKETS, config, apkg)
+    expect(not found, f"{TICKETS} is among the M365 agent's skills: {found}")
+    planted = dict(config, agent_skills=[TICKETS if s == "okf-ask" else s for s in config["agent_skills"]])
+    planted_path = tmp / "m365-agent-tickets.json"
+    planted_path.write_text(json.dumps(planted), encoding="utf-8")
+    export_m365.read_agent(agent_md, planted_path)
+    expect(_skill_in_m365_agent(TICKETS, json.loads(planted_path.read_text(encoding="utf-8")), apkg),
+           f"the check misses {TICKETS} put in place of okf-ask in a copy of build/m365-agent.json")
+    package = tmp / "agent-package-tickets"
+    (package / "skills" / TICKETS).mkdir(parents=True)
+    expect(_skill_in_m365_agent(TICKETS, config, package), f"the check misses a planted agent-package/skills/{TICKETS}")
+    print(f"{TICKETS} is not among the M365 agent's skills; the check fails on it in place of okf-ask in a copy of "
+          "the config, which read_agent accepts, and on a planted package copy")
+
+    source_md = agent_md.read_text(encoding="utf-8")
+    line = f"  - {TICKETS}\n"
+    expect(source_md.count(line) == 1, f"the Claude agent does not list {TICKETS} once")
+    removed = tmp / "knowledge-architect-no-tickets.md"
+    removed.write_text(source_md.replace(line, "", 1), encoding="utf-8")
+    expect(TICKETS not in export_m365.read_agent(removed)["claude_skills"],
+           f"the check misses {TICKETS} removed from the Claude agent's skills")
+    print(f"{TICKETS} is in the Claude agent's skills; the check fails on it removed")
+
+    instructions = json.loads(text(Path("dist/m365/agent-package/declarativeAgent.json")))["instructions"]
+    expect(TICKETS not in instructions, f"the M365 agent's instructions name {TICKETS}")
+    row = f"| A delivery's handoff is ready | `{TICKETS}` | Propose its epic and tickets. |\n"
+    # The planted row takes the place of okf-ask's, so the copy does not grow past the 8,000 characters the agent nears
+    ask_row = next((ln + "\n" for ln in source_md.splitlines() if ln.startswith("| A question about the project | `okf-ask` |")), "")
+    expect(len(ask_row) >= len(row), f"no Routines row of okf-ask at least {len(row)} characters long to plant in place of")
+    planted_md = tmp / "knowledge-architect-tickets.md"
+    planted_md.write_text(source_md.replace(ask_row, row, 1), encoding="utf-8")
+    expect(row in planted_md.read_text(encoding="utf-8"), "no Routines row to plant in place of")
+    saved = export_m365.AGENT_SRC
+    export_m365.AGENT_SRC = planted_md
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            export_m365.build_agent_package(tmp / "agent-tickets", ROOT / M365,
+                                            json.loads(text(Path("dist/m365/package/manifest.json"))))
+    finally:
+        export_m365.AGENT_SRC = saved
+    exported = json.loads((tmp / "agent-tickets" / "agent-package" / "declarativeAgent.json").read_text(encoding="utf-8"))
+    expect(TICKETS in exported["instructions"],
+           f"the check misses a Routines row naming {TICKETS} planted in the agent, which the export accepts")
+    print(f"{TICKETS} is not named in the M365 agent's instructions; the check fails on a {len(row)}-character "
+          "Routines row naming it in place of okf-ask's, which the export accepts")
+
+    built = run("python3", "build/export_m365.py", "--out", tmp / "m365-tickets").splitlines()
+    expect(f"skill {TICKETS}: 0 companions" in built, f"the M365 export does not print 'skill {TICKETS}: 0 companions'")
+    pointer = "(okf-projection skill) scripts/okf_projection.py"
+    expect(pointer in copies["Cowork package"] and not (ROOT / M365 / TICKETS / "scripts").exists(),
+           f"{TICKETS}: the Cowork copy does not name {pointer!r}, or ships scripts of its own")
+    print(f"the M365 export prints 'skill {TICKETS}: 0 companions'; its Cowork copy names {pointer!r}")
+
 def metric_routing(tmp: Path) -> None:
     """okf-distill step 4's metric row once and okf-capture's metric line, both naming the owner, whether a sanctioned
     computation exists and stale_after, in the source, the Copilot pack, the Cowork package and the agent package; the
@@ -2779,7 +2901,7 @@ def harness(tmp: Path) -> None:
 
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
-         "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture,
+         "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture, "tickets": tickets,
          "metric-routing": metric_routing, "fragment-destination": fragment_destination, "person-id": person_id,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,

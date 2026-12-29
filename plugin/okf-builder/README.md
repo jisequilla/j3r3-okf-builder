@@ -18,6 +18,7 @@ A Claude Code / Cowork plugin that manages a project's knowledge as an **OKF bun
 | `okf-migrate` | Detects the OKF version and migrates 0.1 ↔ 0.2 (with `--out` to export downgraded copies). |
 | `okf-projection` | Creates, checks, refreshes and renders the projections in `projections/`; applies a refresh only after the person approves and runs a render only when asked. |
 | `okf-live` | Follows an event in progress one batch at a time, the person confirming or correcting each item; writes nothing until the event ends, then, with consent asked again, one fragment through `okf-fragment`, and stops before distilling. |
+| `okf-tickets` | Proposes an epic and its tickets from a delivery's handoff, the concepts it cites from the instance's own base, with its parent refs to respect and its own projections to read; creates them in the team's tracker only after the person approves, or hands the list over, and keeps the approved proposal as a fragment of the instance; never reads or changes a ticket's state. |
 
 ## Scripts (Python ≥ 3.9 and PyYAML; run with `uv run`)
 

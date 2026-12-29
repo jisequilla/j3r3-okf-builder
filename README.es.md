@@ -50,6 +50,7 @@ okf-ask         → "¿por qué decidimos X?"
 okf-migrate     → migra 0.1 ↔ 0.2 (siempre con --dry-run primero)
 okf-projection  → crea, comprueba, refresca y renderiza las proyecciones de projections/; aplica solo lo que apruebas
 okf-live        → "sigue esta reunión en vivo": confirma lo que entendió lote a lote y escribe un fragmento al terminar el evento
+okf-tickets     → "propón los tickets de este handoff": un epic y sus tickets desde el handoff de una entrega, creados en el tracker solo después de que apruebes
 ```
 
 `okf-lint` informa de una credencial guardada en un fichero del bundle como `SECRET_IN_BUNDLE`, una comprobación rápida. Para pre-commit y CI usa [gitleaks](https://github.com/gitleaks/gitleaks), el escáner a fondo: `just secrets` ejecuta `gitleaks dir` sobre los bundles de este repo.
