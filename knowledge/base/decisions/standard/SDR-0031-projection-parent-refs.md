@@ -8,8 +8,8 @@ decision_id: SDR-0031
 decision_status: accepted
 supersedes:
 superseded_by:
-generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-28T17:20:43Z }
-verified: [{ by: human:jisequilla, at: 2026-12-28T17:22:09Z }]
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-29T10:22:35Z }
+verified: [{ by: human:jisequilla, at: 2026-12-28T17:22:09Z }, { by: human:jisequilla, at: 2026-12-29T10:27:26Z }]
 sources:
   - { id: fragment, resource: /fragments/2026-12-28-parent-refs-answers.md, title: "2026-12-28 · Projection refs into the parent bundle, the owner's answers" }
   - { id: extracted, resource: /fragments/2026-12-28-parent-refs-extracted-answer.md, title: "2026-12-28 · Parent refs of an extracted instance, the owner's answer" }
@@ -58,7 +58,7 @@ A ref of a projection is a bundle path under `/base/` or `/projections/` of the 
 
 - Positive: a handoff in a delivery cites the domain decisions it must respect; drift is caught while the work is open; a closed or extracted instance keeps passing.
 - Negative / accepted debt: a check run only on `knowledge/` says nothing about the handoffs inside instances until okf-zf8; a closed instance's parent refs are not checked against later changes in the parent.
-- Follow-up actions: tracker item okf-waq changes the standard's projection section (the PROJ_ codes), `okf_projection.py`, the `okf-projection` skill and its manifest template, as a `feat:` with no `!`; kdd-knowledge is informed after the merge.
+- Follow-up actions: tracker item okf-waq changes the standard's projection section (the PROJ_ codes), `okf_projection.py`, the `okf-projection` skill, as a `feat:` with no `!`; kdd-knowledge is informed after the merge.
 
 # Related
 
