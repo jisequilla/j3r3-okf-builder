@@ -20,6 +20,7 @@ import argparse
 import ast
 import io
 import json
+import os
 import re
 import shlex
 import shutil
@@ -2870,7 +2871,9 @@ def harness(tmp: Path) -> None:
     claude-code, each failure the whole line expected; a JSON without okf-review, or without a copilot-cli entry for
     one target, fails naming what is missing; the script is run against a stub uvx, which must be the uvx on the
     run's PATH, for the pin (skillevaluator==1.0.1, exactly) and for a uvx that fails: exit 0 with a JSON where all
-    load passes, exit 3 with the same JSON or exit 0 with no JSON fails with the command and its output"""
+    load passes, exit 3 with the same JSON or exit 0 with no JSON fails with the command and its output; the recipe
+    passes each argument whole, run against a stub uvx that must be the uvx on the run's PATH: a path with a space or a
+    double quote stays one argument, two arguments stay two, and no argument checks plugin/okf-builder"""
     dry = subprocess.run(["just", "--dry-run", "harness"], cwd=ROOT, capture_output=True, text=True)
     expect(dry.returncode == 0, f"just --dry-run harness exited {dry.returncode}\n{dry.stderr.strip()}")
     expect("build/check_harness.py" in dry.stderr, f"just harness does not run build/check_harness.py: {dry.stderr.strip()}")
@@ -2914,6 +2917,7 @@ def harness(tmp: Path) -> None:
         else:
             print(f"{label}: {got[0][0]}")
     bad += _harness_runs(tmp, plugin, passed)
+    bad += _recipe_runs(tmp)
     expect(not bad, "\n".join(bad))
 
 
@@ -2971,6 +2975,52 @@ exit {exit_code}
             bad.append(f"harness, {row}: gives exit code, stdout and stderr {got!r}, not {want!r}")
         elif not any(b.startswith(f"harness, {row}:") for b in bad):
             print(f"{row}: exit {proc.returncode}, {proc.stdout.splitlines()[0]}")
+    return bad
+
+
+RECIPE_RUNS = {"a space": ["no plugin here"], "a double quote": ['no "plugin"'], "two arguments": ["a b", "extra"],
+               "no argument": []}
+
+
+def _recipe_runs(tmp: Path) -> list[str]:
+    """Runs the real recipe, just harness, once per row of RECIPE_RUNS, each folder made empty under tmp, against one
+    stub uvx under tmp that records its arguments and exits 1. The run's PATH is the stub's directory, then the
+    caller's PATH; uvx must resolve to the stub on it before any row, or the check fails without running the recipe:
+    the real uvx is never called."""
+    just, bash = shutil.which("just"), shutil.which("bash")
+    expect(just and bash, "just harness: just or bash is not on PATH")
+    base = (tmp / "harness-recipe").resolve()
+    stubs = base / "stub"
+    stubs.mkdir(parents=True)
+    _arg_stub(stubs / "uvx", bash, "exit 1\n")
+    path = os.pathsep.join([str(stubs), os.environ.get("PATH", "")])
+    uvx = shutil.which("uvx", path=path)
+    expect(uvx == str(stubs / "uvx"), f"just harness: uvx resolves to {uvx}, not the stub, on {path}")
+    env = {**os.environ, "PATH": path}
+    plugin = (ROOT / PLUGIN).resolve()
+    bad = []
+    for row, given in RECIPE_RUNS.items():
+        (stubs / "calls.uvx").unlink(missing_ok=True)
+        args = [str(base / given[0]), *given[1:]] if given else []
+        if args:
+            Path(args[0]).mkdir()
+        proc = subprocess.run([just, "harness", *args], cwd=ROOT, capture_output=True, text=True, env=env)
+        calls = _calls(stubs / "calls.uvx")
+        if args:
+            want_calls = []
+            want = (1, f"harness: no skills/ under {args[0]}\n")
+        else:
+            out = calls[-1] if calls else ""
+            want_calls = ["--python", "3.13", HARNESS_PIN, "harness-check", str(plugin), "--json", out]
+            want = (1, f"harness: uvx {' '.join(want_calls)} exited 1, no JSON written\n\n")
+            if Path(out).is_relative_to(ROOT):
+                bad.append(f"just harness, {row}: uvx was told to write its JSON at {out}, in the checkout")
+        got = (proc.returncode, proc.stdout)
+        if got != want or calls != want_calls:
+            bad.append(f"just harness, {row}: gives exit code and stdout {got!r} and calls of uvx {calls!r}, "
+                       f"not {want!r} and {want_calls!r}")
+        elif not any(b.startswith(f"just harness, {row}:") for b in bad):
+            print(f"just harness, {row}: exit {proc.returncode}, {proc.stdout.splitlines()[0]}")
     return bad
 
 
