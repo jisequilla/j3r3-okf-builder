@@ -2899,13 +2899,96 @@ def harness(tmp: Path) -> None:
         print(f"{label}: {lines[0]}")
 
 
+PR_MESSAGE = Path("build/pr_message")
+PR_MESSAGE_WORKFLOW = Path(".github/workflows/pr-message.yml")
+PARSER = "@conventional-commits/parser"
+PARSER_PIN = "0.4.1"
+PARSER_INTEGRITY = ("sha512-H2ZmUVt6q+KBccXfMBhbBF14NlANeqHTXL4qCL6QGbMzrc4HDXyzWuxPxPNbz71f/5UkR5DrycP5VO9u7crahg==")
+PINNED_USES = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+
+
+def pr_message_problems(package: str, lock: str, workflow: str) -> list[str]:
+    """What is wrong with the pr-message wiring, read from the three files' text; empty when nothing is."""
+    bad = []
+    if json.loads(package).get("dependencies", {}).get(PARSER) != PARSER_PIN:
+        bad.append(f"package.json does not pin {PARSER} at exactly {PARSER_PIN}")
+    locked = json.loads(lock).get("packages", {}).get(f"node_modules/{PARSER}", {})
+    if locked.get("version") != PARSER_PIN:
+        bad.append(f"package-lock.json holds {PARSER} {locked.get('version')}, not {PARSER_PIN}")
+    if locked.get("integrity") != PARSER_INTEGRITY:
+        bad.append(f"package-lock.json's integrity for {PARSER} is {locked.get('integrity')}, not {PARSER_INTEGRITY}")
+    wf = yaml.safe_load(workflow)
+    on = wf.get("on", wf.get(True)) or {}
+    if "edited" not in ((on.get("pull_request") or {}).get("types") or []):
+        bad.append("pr-message.yml does not run on the pull_request type edited, so a body edit is not checked")
+    jobs = list((wf.get("jobs") or {}).values())
+    steps = [s for job in jobs for s in job.get("steps", [])]
+    bad += [f"pr-message.yml: uses {s['uses']} is not pinned to a 40-character SHA"
+            for s in jobs + steps if "uses" in s and not PINNED_USES.match(s["uses"])]
+    bad += [f"pr-message.yml: a run value holds github.event.pull_request: {s['run'].strip()!r}"
+            for s in steps if "github.event.pull_request" in str(s.get("run", ""))]
+    runs = [str(s.get("run", "")) for s in steps]
+    found = lambda pred: next((i for i, r in enumerate(runs) if pred(r)), None)
+    npm = found(lambda r: "npm ci --ignore-scripts" in r)
+    self_test = found(lambda r: "check.mjs --self-test" in r)
+    check = found(lambda r: "check.mjs" in r and "--self-test" not in r)
+    if npm is None:
+        bad.append("pr-message.yml does not install with npm ci --ignore-scripts from the lock")
+    if check is None:
+        bad.append("pr-message.yml does not run node check.mjs on the pull request")
+    elif self_test is None or self_test > check:
+        bad.append("pr-message.yml does not run node check.mjs --self-test before the check")
+    else:
+        env = steps[check].get("env") or {}
+        bad += [f"pr-message.yml: the check's env does not pass {k} from github.event.pull_request.{f}"
+                for k, f in (("PR_TITLE", "title"), ("PR_BODY", "body"), ("PR_NUMBER", "number"), ("PR_HEAD_REF", "head.ref"))
+                if env.get(k) != f"${{{{ github.event.pull_request.{f} }}}}"]
+    return bad
+
+
+def pr_message(tmp: Path) -> None:
+    """the pr-message workflow's wiring, read offline as text (no node, no network): package.json pins
+    @conventional-commits/parser at exactly 0.4.1 and package-lock.json locks that version with release-please-action
+    45996ed's integrity; pr-message.yml runs on edited, pins every uses, of a step or a job, to a SHA, installs with npm ci
+    --ignore-scripts, runs check.mjs --self-test before the check, and passes the title, body, number and head ref only
+    through env, never in a run value; each of seven planted bugs turns it red"""
+    texts = {name: (ROOT / path).read_text(encoding="utf-8") for name, path in
+             (("package", PR_MESSAGE / "package.json"), ("lock", PR_MESSAGE / "package-lock.json"),
+              ("workflow", PR_MESSAGE_WORKFLOW))}
+    bad = pr_message_problems(**texts)
+    expect(not bad, "; ".join(bad))
+    print(f"pr-message: {PARSER} {PARSER_PIN} pinned and locked, {PR_MESSAGE_WORKFLOW} wired")
+    run_line = "      - run: node check.mjs --self-test\n"
+    planted = {
+        "lock version changed": ("lock", '"version": "0.4.1"', '"version": "0.4.0"', "package-lock.json holds"),
+        "a uses at a tag": ("workflow", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                            "actions/checkout@v7", "is not pinned to a 40-character SHA"),
+        "the body in a run block": ("workflow", "        run: node check.mjs\n",
+                                    "        run: |\n          echo checking\n"
+                                    "          echo \"${{ github.event.pull_request.body }}\" | node check.mjs --stdin\n",
+                                    "a run value holds github.event.pull_request"),
+        "a job's uses at a tag": ("workflow", "    runs-on: ubuntu-latest\n",
+                                  "    runs-on: ubuntu-latest\n  reusable:\n    uses: octo/repo/.github/workflows/w.yml@v1\n",
+                                  "uses octo/repo/.github/workflows/w.yml@v1 is not pinned"),
+        "edited removed": ("workflow", "opened, edited, synchronize", "opened, synchronize", "type edited"),
+        "the self-test line removed": ("workflow", run_line, "", "--self-test before the check"),
+        "PR_HEAD_REF removed": ("workflow", "          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}\n", "",
+                                "does not pass PR_HEAD_REF"),
+    }
+    for label, (name, old, new, words) in planted.items():
+        expect(texts[name].count(old) == 1, f"planted bug {label}: {old!r} is not once in the {name}")
+        found = pr_message_problems(**{**texts, name: texts[name].replace(old, new)})
+        expect(any(words in f for f in found), f"planted bug {label}: not caught, problems {found}")
+        print(f"planted {label}: {next(f for f in found if words in f)}")
+
+
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture, "tickets": tickets,
          "metric-routing": metric_routing, "fragment-destination": fragment_destination, "person-id": person_id,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
-         "closing": closing, "harness": harness}
+         "closing": closing, "harness": harness, "pr-message": pr_message}
 
 
 def main(argv: list[str] | None = None) -> int:
