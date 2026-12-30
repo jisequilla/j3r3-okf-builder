@@ -737,6 +737,61 @@ def test_a_null_from_on_a_key_with_local_names_tests_each_name(tmp_path, capsys)
         '(note["stale_after"] == null && note["caduca"] == null)')
 
 
+def test_a_null_from_under_the_type_key_with_type_and_field_aliases_tests_each_name(tmp_path, capsys):
+    """Under the type key with type aliases the _read chain also ends in note["type"], never in null, so a null is
+    tested on each name of the key."""
+    base, raw = _base_of(_with_profile(tmp_path, "aliases:\n  types: { Norma: Architecture Decision }\n"
+                                                 "  fields: { tipo: type }\n"
+                                                 "  values:\n    - { from: { type: null }, "
+                                                 "to: { distillation_status: pending } }\n"), capsys)
+    assert base["formulas"]["okf_distillation_status"] == _from_is('(note["type"] == null && note["tipo"] == null)')
+    assert "None" not in raw
+
+
+def test_a_null_from_under_the_type_key_with_type_aliases_alone_tests_the_key(tmp_path, capsys):
+    """A key with one name still goes through _null, which keeps its null away from the type chain."""
+    base, raw = _base_of(_with_profile(tmp_path, "aliases:\n  types: { Norma: Architecture Decision }\n"
+                                                 "  values:\n    - { from: { type: null }, "
+                                                 "to: { distillation_status: pending } }\n"), capsys)
+    assert base["formulas"]["okf_distillation_status"] == _from_is('note["type"] == null')
+    assert "None" not in raw
+
+
+def test_a_null_from_tests_local_names_given_out_of_order_in_sorted_order(tmp_path, capsys):
+    """The profile gives the names neither sorted nor sorted backwards; the formula depends only on its content."""
+    base, raw = _base_of(_with_profile(tmp_path, "aliases:\n  fields: { vence: stale_after, caduca: stale_after, "
+                                                 "expira: stale_after }\n"
+                                                 "  values:\n    - { from: { stale_after: null }, "
+                                                 "to: { distillation_status: pending } }\n"), capsys)
+    assert base["formulas"]["okf_distillation_status"] == _from_is(
+        '(note["stale_after"] == null && note["caduca"] == null && note["expira"] == null && note["vence"] == null)')
+    assert "None" not in raw
+
+
+def test_a_from_value_is_read_through_local_names_given_out_of_order_in_sorted_order(tmp_path, capsys):
+    """The profile gives the names neither sorted nor sorted backwards; the formula depends only on its content."""
+    base, raw = _base_of(_with_profile(tmp_path, "aliases:\n  fields: { mesa: origin, zona: origin, area: origin }\n"
+                                                 "  values:\n    - { from: { origin: chat }, "
+                                                 "to: { distillation_status: pending } }\n"), capsys)
+    assert base["formulas"]["okf_distillation_status"] == _from_is(
+        'if(note["origin"], note["origin"], if(note["area"], note["area"], if(note["mesa"], note["mesa"], '
+        'if(note["zona"], note["zona"], "")))) == "chat"')
+    assert "None" not in raw
+
+
+def test_a_from_type_is_read_through_local_type_names_given_out_of_order_in_sorted_order(tmp_path, capsys):
+    """The profile gives the type names neither sorted nor sorted backwards; the formula depends only on its
+    content."""
+    base, raw = _base_of(_with_profile(tmp_path, "aliases:\n  types: { Glosario: Glossary, Norma: Architecture Decision, "
+                                                 "Acta: Knowledge Fragment }\n"
+                                                 "  values:\n    - { from: { type: Norma }, "
+                                                 "to: { distillation_status: pending } }\n"), capsys)
+    assert base["formulas"]["okf_distillation_status"] == _from_is(
+        'if(note["type"] == "Acta", "Knowledge Fragment", if(note["type"] == "Glosario", "Glossary", '
+        'if(note["type"] == "Norma", "Architecture Decision", note["type"]))) == "Architecture Decision"')
+    assert "None" not in raw
+
+
 def test_a_date_from_compares_its_text(tmp_path, capsys):
     """== on dates is also true on a datetime of that day; toString() tells them apart."""
     assert _value_formula(tmp_path, capsys, "{ from: { k: 2026-11-05 }, to: { distillation_status: pending } }") == (
