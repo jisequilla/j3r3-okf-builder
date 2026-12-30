@@ -16,8 +16,9 @@ lint:
     uv run -q {{scripts}}/okf_lint.py examples/knowledge
 
 # Whether Claude Code and Copilot CLI would load the plugin and each skill, by the pinned skillevaluator harness-check (fetched with uvx, outside test)
+[positional-arguments]
 harness *args:
-    uv run -q build/check_harness.py {{args}}
+    uv run -q build/check_harness.py "$@"
 
 # The root standard/ and templates/, copied from the okf-standard skill: edit there, then run this
 copies out=".":
