@@ -2941,7 +2941,7 @@ def pr_message_problems(package: str, lock: str, workflow: str) -> list[str]:
     else:
         env = steps[check].get("env") or {}
         bad += [f"pr-message.yml: the check's env does not pass {k} from github.event.pull_request.{f}"
-                for k, f in (("PR_TITLE", "title"), ("PR_BODY", "body"), ("PR_NUMBER", "number"))
+                for k, f in (("PR_TITLE", "title"), ("PR_BODY", "body"), ("PR_NUMBER", "number"), ("PR_HEAD_REF", "head.ref"))
                 if env.get(k) != f"${{{{ github.event.pull_request.{f} }}}}"]
     return bad
 
@@ -2950,8 +2950,8 @@ def pr_message(tmp: Path) -> None:
     """the pr-message workflow's wiring, read offline as text (no node, no network): package.json pins
     @conventional-commits/parser at exactly 0.4.1 and package-lock.json locks that version with release-please-action
     45996ed's integrity; pr-message.yml runs on edited, pins every uses, of a step or a job, to a SHA, installs with npm ci
-    --ignore-scripts, runs check.mjs --self-test before the check, and passes the title, body and number only through
-    env, never in a run value; each of six planted bugs turns it red"""
+    --ignore-scripts, runs check.mjs --self-test before the check, and passes the title, body, number and head ref only
+    through env, never in a run value; each of seven planted bugs turns it red"""
     texts = {name: (ROOT / path).read_text(encoding="utf-8") for name, path in
              (("package", PR_MESSAGE / "package.json"), ("lock", PR_MESSAGE / "package-lock.json"),
               ("workflow", PR_MESSAGE_WORKFLOW))}
@@ -2972,6 +2972,8 @@ def pr_message(tmp: Path) -> None:
                                   "uses octo/repo/.github/workflows/w.yml@v1 is not pinned"),
         "edited removed": ("workflow", "opened, edited, synchronize", "opened, synchronize", "type edited"),
         "the self-test line removed": ("workflow", run_line, "", "--self-test before the check"),
+        "PR_HEAD_REF removed": ("workflow", "          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}\n", "",
+                                "does not pass PR_HEAD_REF"),
     }
     for label, (name, old, new, words) in planted.items():
         expect(texts[name].count(old) == 1, f"planted bug {label}: {old!r} is not once in the {name}")
