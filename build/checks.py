@@ -2845,6 +2845,9 @@ def closing(tmp: Path) -> None:
     print("promoted concepts are drafts with no verified:", ", ".join(promoted))
 
 
+HARNESS_PIN = "skillevaluator==1.0.1"
+
+
 def _harness_report(plugin: Path, status: dict[tuple[str, str], str] | None = None, leave_out: str = "") -> dict:
     """A harness-check JSON in skillevaluator 1.0.1's shape: keys are absolute paths, the plugin's with ' (plugin)'."""
     harnesses = ("claude-code", "codex", "copilot-cli", "hermes", "openclaw", "opencode")
@@ -2861,10 +2864,13 @@ def _harness_report(plugin: Path, status: dict[tuple[str, str], str] | None = No
 
 def harness(tmp: Path) -> None:
     """just harness runs build/check_harness.py, and its reader of skillevaluator's JSON, offline on JSON written here
-    (the step never calls uvx): every target loads in claude-code and copilot-cli passes, with the count of the
+    (the real uvx is never called): every target loads in claude-code and copilot-cli passes, with the count of the
     plugin and the skills on disk and one line per target not loading in another harness; okf-ask not_loaded in
-    claude-code fails naming both and the finding; a JSON without okf-review, or without a copilot-cli entry for
-    one target, fails naming what is missing"""
+    claude-code fails naming both and the finding; degraded fails as not_loaded does, in copilot-cli as in
+    claude-code, each failure the whole line expected; a JSON without okf-review, or without a copilot-cli entry for
+    one target, fails naming what is missing; the script is run against a stub uvx, which must be the uvx on the
+    run's PATH, for the pin (skillevaluator==1.0.1, exactly) and for a uvx that fails: exit 0 with a JSON where all
+    load passes, exit 3 with the same JSON or exit 0 with no JSON fails with the command and its output"""
     dry = subprocess.run(["just", "--dry-run", "harness"], cwd=ROOT, capture_output=True, text=True)
     expect(dry.returncode == 0, f"just --dry-run harness exited {dry.returncode}\n{dry.stderr.strip()}")
     expect("build/check_harness.py" in dry.stderr, f"just harness does not run build/check_harness.py: {dry.stderr.strip()}")
@@ -2897,6 +2903,75 @@ def harness(tmp: Path) -> None:
         expect(code == 1 and len(lines) == 1 and all(w in lines[0] for w in words),
                f"{label}: exit {code}, {lines}, not one line naming {words}")
         print(f"{label}: {lines[0]}")
+    bad = []
+    for target, h, status in (("okf-ask", "claude-code", "degraded"), ("okf-lint", "copilot-cli", "degraded"),
+                              ("okf-builder (plugin)", "copilot-cli", "not_loaded")):
+        label = f"{target} {status} in {h}"
+        got = check_harness.verdict(written(_harness_report(plugin, {(target, h): status}), label), plugin)
+        want = ([f"harness: {target} is {status} in {h} (CC-PLANTED: Planted by the test.)"], 1)
+        if got != want:
+            bad.append(f"{label}: gives {got!r}, not {want!r}")
+        else:
+            print(f"{label}: {got[0][0]}")
+    bad += _harness_runs(tmp, plugin, passed)
+    expect(not bad, "\n".join(bad))
+
+
+def _arg_stub(path: Path, bash: str, body: str) -> None:
+    """A bash script that records each argument it receives on a line of its own in calls.<name> beside it, using
+    only bash's builtins, so that an argument holding a space stays one argument"""
+    calls = path.parent / f"calls.{path.name}"
+    path.write_text(f"#!{bash}\nprintf '%s\\n' \"$@\" >> {shlex.quote(str(calls))}\n{body}", encoding="utf-8")
+    path.chmod(0o755)
+
+
+HARNESS_RUNS = {"uvx exits 0 with a JSON where all load": (True, 0), "uvx exits 3 with the same JSON": (True, 3),
+                "uvx exits 0 and writes no JSON": (False, 0)}
+
+
+def _harness_runs(tmp: Path, plugin: Path, passed: str) -> list[str]:
+    """Runs build/check_harness.py once per row of HARNESS_RUNS against a stub uvx under tmp, with PATH and TMPDIR
+    only, both the stub's directory. Before each run, uvx must resolve to the stub on that PATH, or the check fails
+    without running the script: the real uvx is never called."""
+    bash = shutil.which("bash")
+    expect(bash, "harness: bash is not on PATH")
+    report = json.dumps(_harness_report(plugin))
+    bad = []
+    for n, (row, (writes, exit_code)) in enumerate(HARNESS_RUNS.items(), 1):
+        stubs = tmp / "harness-uvx" / str(n)
+        stubs.mkdir(parents=True)
+        write = f"printf '%s\\n' {shlex.quote(report)} > \"$out\"\n" if writes else ""
+        _arg_stub(stubs / "uvx", bash, f"""out=
+while [ $# -gt 0 ]; do
+    if [ "$1" = --json ]; then out=$2; fi
+    shift
+done
+{write}printf 'stub uvx: said this\\n'
+exit {exit_code}
+""")
+        path = str(stubs)
+        uvx = shutil.which("uvx", path=path)
+        expect(uvx == str(stubs / "uvx"), f"harness, {row}: uvx resolves to {uvx}, not the stub, on {path}")
+        proc = subprocess.run([sys.executable, str(ROOT / "build" / "check_harness.py"), str(plugin)], cwd=ROOT,
+                              capture_output=True, text=True, env={"PATH": path, "TMPDIR": path})
+        calls = _calls(stubs / "calls.uvx")
+        out = Path(calls[-1]) if calls else None
+        want_args = ["--python", "3.13", HARNESS_PIN, "harness-check", str(plugin), "--json", str(out)]
+        if out is None or calls != want_args or out.name != "harness.json":
+            bad.append(f"harness, {row}: uvx was called with {calls!r}, not {want_args!r}")
+        elif out.is_relative_to(ROOT) or not out.is_relative_to(stubs) or out.parent.exists():
+            bad.append(f"harness, {row}: {out} is not under {stubs}, outside the checkout, or its directory is left")
+        cmd = "harness: uvx " + " ".join(calls)
+        if writes and not exit_code:
+            want = (0, f"{passed}\n", "")
+        else:
+            want = (1, f"{cmd} exited {exit_code}{'' if writes else ', no JSON written'}\nstub uvx: said this\n", "")
+        got = (proc.returncode, proc.stdout, proc.stderr)
+        if got != want:
+            bad.append(f"harness, {row}: gives exit code, stdout and stderr {got!r}, not {want!r}")
+        elif not any(b.startswith(f"harness, {row}:") for b in bad):
+            print(f"{row}: exit {proc.returncode}, {proc.stdout.splitlines()[0]}")
+    return bad
 
 
 PR_MESSAGE = Path("build/pr_message")
