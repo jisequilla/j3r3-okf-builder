@@ -8,7 +8,7 @@ occurred_at: 2026-12-30
 origin: Claude Code sessions in this repository (okf-router-session and okf-worker-session); the tracker records okf-6i3 and okf-cmz
 participants: [human:jisequilla, okf-builder/claude-fable-5-2, okf-builder/claude-opus-5-5]
 distillation_status: distilled
-generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-30T11:45:24Z }
+generated: { by: okf-builder/claude-opus-5-5, at: 2026-12-30T11:54:59Z }
 ---
 
 # Record
@@ -82,7 +82,8 @@ Answer: "Same fix round (Recommended)".
 |---|---|---|---|
 | Q1: a CI check plus a runbook step | — | applied | [Publish a plugin version](/base/runbooks/release-version.md) |
 | Q2: the check reads the message with release-please's parser, pinned | — | applied | [Publish a plugin version](/base/runbooks/release-version.md) |
-| Q3: the rule is written in the runbook and AGENTS.md rule 7; the side question on .claude/rules is not answered here | — | applied | [Publish a plugin version](/base/runbooks/release-version.md) |
+| Q3: the rule is written in the runbook and AGENTS.md rule 7 | — | applied | [Publish a plugin version](/base/runbooks/release-version.md) |
+| Q3's side question, whether the rules stay in AGENTS.md or move to .claude/rules: answered in the router session on 2026-12-29, 'Both: shared rules stay, add scoped ones' | — | pending: tracked as a work item (okf-464) | tracker |
 | Q4: every pull request carries an override block | — | applied | [Publish a plugin version](/base/runbooks/release-version.md) |
 | Q5: the block's first line is exactly the title and number | — | applied | [Publish a plugin version](/base/runbooks/release-version.md) |
 | Q6: the release pull request is skipped | — | applied | [Publish a plugin version](/base/runbooks/release-version.md) |

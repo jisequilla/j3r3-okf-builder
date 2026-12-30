@@ -1,6 +1,7 @@
 # Bundle history
 
 ## 2026-12-30
+* **Update**: [2026-12-30 · The override block every pull request carries and the pr-message check, the owner's answers](/fragments/2026-12-30-pr-override-block-answers.md): its ledger records that Q3's side question, on .claude/rules, was answered in the router session on 2026-12-29 and is tracked as okf-464.
 * **Verification**: [Publish a plugin version](/base/runbooks/release-version.md) verified by human:jisequilla at `generated.at` 2026-12-30T11:45:41Z, in answer to a structured question (SDR-0022), staying `status: stable`; the question and the answer kept in [2026-12-30 · Verification of the release runbook after okf-6i3, in a structured question](/fragments/2026-12-30-verification-okf-cmz.md).
 * **Creation**: [2026-12-30 · Verification of the release runbook after okf-6i3, in a structured question](/fragments/2026-12-30-verification-okf-cmz.md): the structured question and the owner's answer, confirmed.
 * **Update**: [Publish a plugin version](/base/runbooks/release-version.md) says that every pull request's body carries the override block `<title> (#<number>)`, why release-please reads it in place of the re-wrapped squash commit, and what the `pr-message` workflow checks; its step 3 says release-please must run again before the release pull request changes and compares the changelog with the commits that touched the plugin.
