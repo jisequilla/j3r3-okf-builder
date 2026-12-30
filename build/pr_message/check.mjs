@@ -55,7 +55,7 @@ function failure(message, part, start, index, count, error) {
   const [partLine, column] = [Number(at[1]), Number(at[2])];
   const line = start === -1 ? partLine : lineOf(message, start) + partLine - 1;
   const text = (start === -1 ? part : message).split("\n")[line - 1].replace(/\r$/, "");
-  const scope = start === -1 ? `of that part (a nested-commit block)` : `of the whole message`;
+  const scope = start === -1 ? "of that part, which is not contiguous in the message" : "of the whole message";
   lines.push(`  line ${line}, column ${column} ${scope}: ${text}`);
   lines.push(`  release-please drops this part; ${partLine === 1 ? HEADER_HINT : FOOTER_HINT}`);
   return lines;
@@ -105,7 +105,8 @@ function selfTest() {
   for (const [row, pr, code, words] of ROWS) {
     const result = checkMessage(squashMessage({ ...pr, number: 1 }).message);
     const said = [...result.stdout, ...result.stderr].join("\n");
-    const missing = words.filter(w => !said.includes(w));
+    const stream = row === 7 || row === 9 ? result.stdout.join("\n") : said;
+    const missing = words.filter(w => !stream.includes(w));
     const strayStderr = code === 0 && result.stderr.length > 0;
     if (result.code !== code || missing.length || strayStderr) {
       wrong.push(`row ${row} (body ${JSON.stringify(pr.body)}): exit ${result.code}, expected ${code}` +

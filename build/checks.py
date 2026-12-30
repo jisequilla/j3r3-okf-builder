@@ -2921,9 +2921,10 @@ def pr_message_problems(package: str, lock: str, workflow: str) -> list[str]:
     on = wf.get("on", wf.get(True)) or {}
     if "edited" not in ((on.get("pull_request") or {}).get("types") or []):
         bad.append("pr-message.yml does not run on the pull_request type edited, so a body edit is not checked")
-    steps = [s for job in (wf.get("jobs") or {}).values() for s in job.get("steps", [])]
+    jobs = list((wf.get("jobs") or {}).values())
+    steps = [s for job in jobs for s in job.get("steps", [])]
     bad += [f"pr-message.yml: uses {s['uses']} is not pinned to a 40-character SHA"
-            for s in steps if "uses" in s and not PINNED_USES.match(s["uses"])]
+            for s in jobs + steps if "uses" in s and not PINNED_USES.match(s["uses"])]
     bad += [f"pr-message.yml: a run value holds github.event.pull_request: {s['run'].strip()!r}"
             for s in steps if "github.event.pull_request" in str(s.get("run", ""))]
     runs = [str(s.get("run", "")) for s in steps]
@@ -2948,9 +2949,9 @@ def pr_message_problems(package: str, lock: str, workflow: str) -> list[str]:
 def pr_message(tmp: Path) -> None:
     """the pr-message workflow's wiring, read offline as text (no node, no network): package.json pins
     @conventional-commits/parser at exactly 0.4.1 and package-lock.json locks that version with release-please-action
-    45996ed's integrity; pr-message.yml runs on edited, pins every uses to a SHA, installs with npm ci
+    45996ed's integrity; pr-message.yml runs on edited, pins every uses, of a step or a job, to a SHA, installs with npm ci
     --ignore-scripts, runs check.mjs --self-test before the check, and passes the title, body and number only through
-    env, never in a run value; each of five planted bugs turns it red"""
+    env, never in a run value; each of six planted bugs turns it red"""
     texts = {name: (ROOT / path).read_text(encoding="utf-8") for name, path in
              (("package", PR_MESSAGE / "package.json"), ("lock", PR_MESSAGE / "package-lock.json"),
               ("workflow", PR_MESSAGE_WORKFLOW))}
@@ -2966,6 +2967,9 @@ def pr_message(tmp: Path) -> None:
                                     "        run: |\n          echo checking\n"
                                     "          echo \"${{ github.event.pull_request.body }}\" | node check.mjs --stdin\n",
                                     "a run value holds github.event.pull_request"),
+        "a job's uses at a tag": ("workflow", "    runs-on: ubuntu-latest\n",
+                                  "    runs-on: ubuntu-latest\n  reusable:\n    uses: octo/repo/.github/workflows/w.yml@v1\n",
+                                  "uses octo/repo/.github/workflows/w.yml@v1 is not pinned"),
         "edited removed": ("workflow", "opened, edited, synchronize", "opened, synchronize", "type edited"),
         "the self-test line removed": ("workflow", run_line, "", "--self-test before the check"),
     }
