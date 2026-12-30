@@ -18,6 +18,7 @@ This repository defines the **OKF standard (knowledge/3.0 profile)** and the `ok
 5. Skills must not depend on vendor variables (`${CLAUDE_PLUGIN_ROOT}` appears only in the paths note); use the `<skills>/...` convention.
 6. Google's specs in `references/` are verbatim copies (Apache-2.0): they are not edited; they are updated from upstream and the update is recorded in `log.md`.
 7. A pull request's title follows Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`; `!` for a breaking change), then a sentence saying what changed, `feat`/`fix` for a change to the plugin (`plugin/okf-builder/`), text included, `docs` and the others for anything else, `!` when a bundle that passed lint would fail it; pull requests are squash-merged, so the title is the commit release-please reads (DEC-0005); after a pull request is opened, its body gets a block of three lines, `BEGIN_COMMIT_OVERRIDE`, `<title> (#<number>)` and `END_COMMIT_OVERRIDE`, because GitHub re-wraps the rest of the body in the squash commit and release-please reads that line for the changelog instead, which the pr-message workflow checks on every pull request.
+8. The router writes each ticket into the tracker (DEC-0006): a ticket lives in its bead's description.
 
 ## Quick map
 
