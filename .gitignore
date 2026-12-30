@@ -5,3 +5,4 @@ __pycache__/
 dist/
 .claude/settings.local.json
 .claude/worktrees/
+build/pr_message/node_modules/

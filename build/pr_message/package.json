@@ -1,0 +1,9 @@
+{
+  "name": "pr-message-check",
+  "private": true,
+  "description": "Parses a pull request's title and body as release-please 17.6.0 reads its squash commit",
+  "type": "module",
+  "dependencies": {
+    "@conventional-commits/parser": "0.4.1"
+  }
+}
