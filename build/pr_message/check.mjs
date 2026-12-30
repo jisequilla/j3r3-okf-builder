@@ -4,7 +4,7 @@
 // Usage:
 //   node check.mjs               the pull request from PR_TITLE, PR_BODY, PR_NUMBER and PR_HEAD_REF
 //   node check.mjs --stdin       one whole commit message from stdin (no pull request, so no override block)
-//   node check.mjs --self-test   the table of ticket okf-6i3, rows 1 to 12, run from inside this file
+//   node check.mjs --self-test   the table of ticket okf-6i3, rows 1 to 12b, run from inside this file
 //
 // GitHub re-wraps a pull request's body at 72 columns when it writes the squash commit, so no check of the body can
 // know where a line of the commit will begin. release-please does not read the commit when the body holds a block:
@@ -14,17 +14,18 @@
 // in release-please's next step, splitMessages: each nested-commit block is a message of its own, and the rest is
 // split at each blank line followed by a Conventional Commits type prefix. Each part is parsed on its own, and
 // release-please drops each part that fails: no changelog line, no say in the version. The body outside the block is
-// never read. release-please's own release pull request (head ref `release-please--...`) is not checked.
+// never read. release-please's own release pull request (head ref exactly
+// `release-please--branches--main--components--okf-builder`) is not checked; any other head ref is.
 // Exits 1 naming what is wrong: no block, a first line other than the expected one, or each part that fails with its
 // first line and the line and column inside the override text; prints on stdout how many messages there are. Exits 2
 // on a usage error.
 import { parser } from "@conventional-commits/parser";
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const OVERRIDE = ["BEGIN_COMMIT_OVERRIDE", "END_COMMIT_OVERRIDE"];
 const NESTED = ["BEGIN_NESTED_COMMIT", "END_NESTED_COMMIT"];
-const RELEASE_REF = "release-please--";
+const RELEASE_REF = "release-please--branches--main--components--okf-builder";
 const TYPE_SPLIT = /\r?\n\r?\n(?=(?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\(.*?\))?: )/;
 const FOOTER_HINT = "a line that begins with a word directly followed by `(` is read as a footer `token(scope)`: " +
   "start the line with other words, or put a space or `- ` first";
@@ -86,7 +87,7 @@ export function checkMessage(message, scope = "the whole message") {
 }
 
 export function checkPullRequest({ title, body, number, headRef }) {
-  if (headRef.startsWith(RELEASE_REF)) {
+  if (headRef === RELEASE_REF) {
     return { code: 0, stdout: [`pr-message: ${headRef} is release-please's release pull request, which is not checked`], stderr: [] };
   }
   const expected = `${title} (#${number})`;
@@ -127,6 +128,7 @@ const ROWS = [
   [11, { body: crlf(block("fix: a title (#7)\n\nfeat: two (#7)")) }, 0, ["2 messages"]],
   [12, { headRef: "release-please--branches--main--components--okf-builder", body: "It changes the parser." }, 0,
     ["release pull request, which is not checked"]],
+  ["12b", { headRef: "release-please--fix-x", body: "It changes the parser." }, 1, ADD],
 ];
 
 function selfTest() {
@@ -147,7 +149,7 @@ function selfTest() {
     console.error(`pr-message self-test: ${wrong.length} of ${ROWS.length} cases disagree with the table\n  ${wrong.join("\n  ")}`);
     return 1;
   }
-  console.log(`pr-message self-test: ${ROWS.length} cases of rows 1 to 12 hold`);
+  console.log(`pr-message self-test: ${ROWS.length} cases of rows 1 to 12b hold`);
   return 0;
 }
 
@@ -158,7 +160,7 @@ function main(argv) {
     result = checkMessage(readFileSync(0, "utf8").replace(/\n+$/, ""));
   } else {
     const { PR_TITLE: title, PR_BODY: body = "", PR_NUMBER: number, PR_HEAD_REF: headRef } = process.env;
-    if (!headRef || (!headRef.startsWith(RELEASE_REF) && (!title || !number))) {
+    if (!headRef || (headRef !== RELEASE_REF && (!title || !number))) {
       console.error("pr-message: PR_TITLE, PR_NUMBER and PR_HEAD_REF must be set, or pass --stdin or --self-test");
       return 2;
     }
@@ -169,6 +171,6 @@ function main(argv) {
   return result.code;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }
