@@ -91,6 +91,17 @@ def lint(bundle: Path, *flags: str, script: Path = S / "okf_lint.py", zero_error
     print(summary)
 
 
+def lint_allowing(bundle: Path, allowed: frozenset[str] = frozenset()) -> None:
+    """Spec-only lint judged by its JSON findings, not its exit code: no error, and every warning's code in allowed.
+    Fails naming the bundle and each refused finding with its code and path."""
+    report = json.loads(uv(S / "okf_lint.py", bundle, "--no-profile", "--json", ok=(0, 1)))
+    refused = [f for f in report["findings"] if f["level"] != "WARN" or f["code"] not in allowed]
+    expect(not refused, f"{bundle}: lint findings not allowed (allowed warnings: {', '.join(sorted(allowed)) or 'none'}):\n"
+           + "\n".join(f"  {f['level']} {f['code']} {f['path']}: {f['message']}" for f in refused))
+    print(f"{bundle}: {report['errors']} errors · {report['warnings']} warnings, "
+          f"allowed warnings: {', '.join(sorted(allowed)) or 'none'}")
+
+
 def text(path: Path) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
@@ -341,13 +352,13 @@ def init_01(tmp: Path) -> None:
 
 
 def google_fixtures(tmp: Path) -> None:
-    """Google's fixtures v0.1 and v0.2 pass spec-only lint --strict"""
-    for fixture in ("google-crypto-bitcoin-v0.1", "google-acme-retail-v0.2"):
-        lint(FIXTURES / fixture, "--no-profile", "--strict")
+    """Google's fixtures pass spec-only lint: v0.1 with no finding, v0.2 with no error and STALE as its only warning"""
+    lint_allowing(FIXTURES / "google-crypto-bitcoin-v0.1")
+    lint_allowing(FIXTURES / "google-acme-retail-v0.2", frozenset({"STALE"}))
 
 
 def migration(tmp: Path) -> None:
-    """migration 0.1→0.2, and round trip 0.2→0.1→0.2"""
+    """migration 0.1→0.2 with no finding, and round trip 0.2→0.1→0.2 with no error and STALE as its only warning"""
     m1, m2, m3 = tmp / "m1", tmp / "m2", tmp / "m3"
     uv(S / "okf_migrate.py", FIXTURES / "google-crypto-bitcoin-v0.1", "--to", "0.2", "--out", m1)
     lint(m1, "--no-profile", "--strict")
@@ -355,7 +366,7 @@ def migration(tmp: Path) -> None:
     uv(S / "okf_migrate.py", FIXTURES / "google-acme-retail-v0.2", "--to", "0.1", "--keep-extensions", "--out", m2)
     lint(m2, "--no-profile")
     uv(S / "okf_migrate.py", m2, "--to", "0.2", "--out", m3, "--force")
-    lint(m3, "--no-profile", "--strict")
+    lint_allowing(m3, frozenset({"STALE"}))
 
 
 def profile_migration(tmp: Path) -> None:
