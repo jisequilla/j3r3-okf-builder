@@ -51,15 +51,17 @@ PLUGIN_JSON = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(e
 
 # Which scripts/templates each skill needs (to be self-contained)
 TEMPLATES = PLUGIN / "skills" / "okf-standard" / "templates"
-# The concept templates: every template except the fragment, the conflict log and the ones only okf-init writes
+# The concept templates: every template except the two fragment templates, the conflict log and the ones only okf-init
+# writes
 CONCEPT_TEMPLATES = sorted(p.name for p in TEMPLATES.glob("*.md")
-                           if p.name not in ("fragment.md", "conflict-log.md", "root-index.md", "log.md", "project.md"))
+                           if p.name not in ("fragment.md", "decision-fragment.md", "conflict-log.md", "root-index.md",
+                                             "log.md", "project.md"))
 WRITE_SCRIPTS = ["okf_index.py", "okf_lint.py", "okf_profile.py", "okf_migrate.py", "okf_common.py"]
 NEEDS = {
     "okf-standard": {"scripts": [], "templates": False},
     "okf-init":     {"scripts": ["okf_init.py", "okf_common.py", "okf_index.py", "okf_migrate.py", "okf_lint.py", "okf_profile.py", "okf_obsidian.py"], "templates": ["project.md", "log.md"]},
     "okf-capture":  {"scripts": WRITE_SCRIPTS, "templates": CONCEPT_TEMPLATES},
-    "okf-fragment": {"scripts": WRITE_SCRIPTS, "templates": ["fragment.md"]},
+    "okf-fragment": {"scripts": WRITE_SCRIPTS, "templates": ["fragment.md", "decision-fragment.md"]},
     "okf-distill":  {"scripts": WRITE_SCRIPTS, "templates": CONCEPT_TEMPLATES + ["conflict-log.md"]},
     "okf-review":   {"scripts": ["okf_index.py", "okf_lint.py", "okf_profile.py", "okf_audit.py", "okf_common.py"], "templates": False},
     "okf-lint":     {"scripts": ["okf_lint.py", "okf_profile.py", "okf_common.py"], "templates": False},

@@ -55,6 +55,24 @@ The id of the person at the keyboard (ADR-0045): propose a `human:<id>` the bund
    The run regenerates `fragments/index.md` and the root `index.md` above it. Fix any ERROR before finishing.
 9. **Close**: show the fragment's path, `occurred_at`, the participants, the redactions, the gaps marked and what was left out, and the `material` and `repository` written, and, when the person confirmed no id, that the record is not signed with their id. Ask the person to confirm the record with someone who was there before it is distilled, and offer `okf-distill` once it is confirmed. Do not distill in the same step unless the person asks.
 
+## A decision
+
+A decision, asked or returned, is kept as one fragment with the same keys and the same body whatever the channel (OKF-STANDARD §4.2, SDR-0034). Its other fields (`occurred_at`, `participants`, `generated`) are written as steps 2 and 5 say.
+
+- **The template** is `<skills>/okf-standard/templates/decision-fragment.md`: under `# Record`, `## Question`, `## Options` and `## Answer`. The three headings may be written in the bundle's language.
+- **`decision_mode`**: `ask` when the decision was requested before work continued, `return` when it was already taken and is recorded afterwards.
+- **The answer.** The answer is the person's literal words, never a summary. In `return` mode the question says what was decided about and the options hold the alternatives considered, or "None"; when an agent took the decision, a person accepts or corrects it, and that reply is the answer.
+- One fragment per decision, even when a channel collects several at once.
+- **Where it goes.** The destination is the instance the decision is about, settled as step 1 says, or the bundle when there is none. The channel goes in `origin`, and no channel adds a key.
+
+### A structured question
+
+Where the host has a structured question, ask with it. Record the question, each option and the answer as they were shown and given. Write `origin: structured question`. A decision an agent took is put to the person the same way, with `decision_mode: return`.
+
+### A page of pending decisions
+
+For `ask` only. The plugin ships no page: build one with what the host offers, outside `base/` and `fragments/`, since the page is working material and not a concept. It lists each pending decision with its question and its options, and a place for the answer. Each answered decision becomes one fragment with `origin: pending-decisions page`. A decision left unanswered stays on the page and gets no fragment.
+
 ## Backfill
 
 For fragments captured before a capture field existed (`okf_lint` warns `FRAGMENT_NO_FIELD`). Only `occurred_at`, `origin` and `participants`, and only where the field is absent.

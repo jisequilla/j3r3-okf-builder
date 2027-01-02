@@ -54,7 +54,7 @@ The root holds only `index.md`, `log.md`, `project.md`, `conflict-log.md` (creat
 | Policy | base/policies/ | `<skills>/okf-standard/templates/policy.md` |
 | Reference | base/references/ | `<skills>/okf-standard/templates/reference.md` |
 | Open Question | base/questions/ | `<skills>/okf-standard/templates/open-question.md` |
-| Knowledge Fragment | fragments/ (`YYYY-MM-DD-slug.md`) | `<skills>/okf-standard/templates/fragment.md` |
+| Knowledge Fragment | fragments/ (`YYYY-MM-DD-slug.md`) | `<skills>/okf-standard/templates/fragment.md`; `<skills>/okf-standard/templates/decision-fragment.md` for a decision |
 | Conflict Log | root (`conflict-log.md`, created with the first conflict) | `<skills>/okf-standard/templates/conflict-log.md` |
 | Domain Profile | `base/profile.md` (at most one per bundle, nowhere else) | `<skills>/okf-standard/templates/domain-profile.md` |
 

@@ -2566,6 +2566,18 @@ def test_the_shipped_builtin_profile_declares_material_and_repository_as_maps():
         "required"]
 
 
+
+def test_the_shipped_builtin_profile_declares_decision_mode_as_an_optional_enum_at_warn():
+    import pytest
+
+    if not BUILTIN_PATH.is_file():
+        pytest.skip("okf-standard's profiles/ not beside this script")
+    fragment = type_in_force(load_profile(Path("/nonexistent"), read_own=False), "Knowledge Fragment")
+    d = fragment["fields"]["decision_mode"]
+    assert (d["type"], [x["value"] for x in d["values"]], d["level"], d["code"]) == (
+        "enum", ["ask", "return"], "warn", "BAD_DECISION_MODE")
+    assert "decision_mode" not in fragment["required"]
+
 # --- kinds (standard §2.2, SDR-0024) ---
 _KINDS = ("kinds:\n"
           "  Request: { extends: Operational Bundle, description: A request, directory: requests/, states: [in-review] }\n"
