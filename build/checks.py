@@ -383,7 +383,9 @@ def profile_migration(tmp: Path) -> None:
 def m365(tmp: Path) -> None:
     """M365 export: within the companion limit, okf-capture carrying decision.md and okf-distill pointing to that
     copy, each exported skill self-contained, its okf_migrate.py migrating
-    the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's projection and req-0001's handoff, its okf-init
+    the knowledge/2.0 fixture, its okf_projection.py checking the example bundle's two projections, lag-alert-summary and
+    onboarding-brief, with their three PROJ_REF_DRAFT warnings whole (exit 0, 1 with --strict), and req-0001's handoff
+    with no findings, its okf-init
     shipping a running okf_obsidian.py whose last line is the 'Rename vault' warning and carrying step 7's sentence
     on it, as the source does, and its okf-lint reporting the fragment and question codes; its okf-review
     carrying the note in place of the review page item, okf_viewer named nowhere in the package, and the export
@@ -440,10 +442,13 @@ def m365(tmp: Path) -> None:
     expect((ROOT / projection).is_file(), "okf-projection: does not ship okf_projection.py")
     report = json.loads(uv(projection, EX, "--json"))
     slugs = [p["slug"] for p in report["projections"]]
-    expect(slugs == ["onboarding-brief"] and report["findings"] == [], report)
+    expect(slugs == EX_PROJECTIONS, slugs)
+    expect(report["findings"] == EX_DRAFT_REFS, report["findings"])
+    uv(projection, EX, "--strict", ok=(1,))
     req = json.loads(uv(projection, EX / _EX_OPEN, "--json"))
     expect([p["slug"] for p in req["projections"]] == ["handoff"] and req["findings"] == [], req)
-    print("exported okf_projection.py checks", slugs, f"and {_EX_OPEN}'s handoff with no findings")
+    print("exported okf_projection.py checks", slugs, f"with their {len(EX_DRAFT_REFS)} PROJ_REF_DRAFT warnings "
+          f"(exit 0, 1 with --strict), and {_EX_OPEN}'s handoff with no findings")
 
     expect("scripts/okf_obsidian.py" in text(M365 / "okf-init" / "SKILL.md")
            and (ROOT / init / "okf_obsidian.py").is_file(), "okf-init: names okf_obsidian.py but does not ship it")
@@ -1248,6 +1253,69 @@ def metric_routing(tmp: Path) -> None:
     missed = [name for name, (d, c) in plants.items() if not _metric_wrong(d, c)]
     expect(not missed, f"the metric check misses: {missed}")
     print(f"the metric check fails on {', '.join(plants)}")
+
+
+# The texts of SDR-0032 each file holds word for word, each once: the standard's §2.1 and the okf-projection skill
+PROJECTION_TEXT = {
+    REF / "references" / "OKF-STANDARD.md": (
+        "| `template` | No | The template the projection follows, as free text. `template: handoff` marks a handoff, the "
+        "only value with a meaning; any other text is left alone, so a team can name its own templates (SDR-0032) |",
+        "| `versions` | Deliverable | One entry per delivered version: `version`, `date`, `commit`, and to whom it was "
+        "sent. Before the first delivery it is an empty list, `versions: []`; the key is never left out (SDR-0032) |",
+        "a `template` that is not text; ",
+        "| `PROJ_REF_DRAFT` | warning | A ref of a `deliverable` or `canonical` projection whose concept says "
+        "`status: draft`, named; a ref to a directory, once for each draft concept in it (SDR-0032) |",
+        "**Draft refs** (SDR-0032): `PROJ_REF_DRAFT` tells the reader of a projection that a ref names a concept no "
+        "person has settled yet. It is read from `projection.yaml` and from the `status` of each concept a ref names, "
+        "never from `content.md`, so nothing written in the content silences it. Only an explicit `status: draft` "
+        "warns: a concept without `status` (it counts as `stable`, §3), a `deprecated` one and a ref to another "
+        "projection do not, nor does any ref of a `transient` projection or of one with `frozen: true`. A ref with "
+        "`bundle` warns like any other while the instance is not closed; once it is closed its refs with `bundle` do "
+        "not warn, since the parent is no longer read, and refs into its own `base/` still do."),
+    PLUGIN / "skills" / "okf-projection" / "SKILL.md": (
+        "`PROJ_DRIFT` and `PROJ_REF_DRAFT` are warnings: drift asks for a refresh, and a draft ref tells the person "
+        "that a `deliverable` or `canonical` projection cites a concept in `status: draft` (SDR-0032).",
+        "Report the errors by slug, the `PROJ_DRIFT` and `PROJ_REF_DRAFT` warnings,",
+        "A deliverable one is written with `versions: []` until it is delivered: the key is never left out, and its "
+        "first entry (`version`, `date`, `commit`, and to whom it was sent) is added at delivery, step 5 (SDR-0032).",
+        "`template` is an optional key, free text: `template: handoff` marks a handoff, the only value with a "
+        "meaning, and any other text is left alone (SDR-0032)."),
+}
+PROJECTION_BAD_VALUE_ROW = "| `PROJ_BAD_VALUE` |"
+
+
+def _projection_text_wrong(texts: dict[Path, str]) -> list[str]:
+    wrong = [f"{path}: {t[:60]!r}... is there {texts[path].count(t)} times, not once"
+             for path, fixed in PROJECTION_TEXT.items() for t in fixed if texts[path].count(t) != 1]
+    standard = REF / "references" / "OKF-STANDARD.md"
+    phrase = PROJECTION_TEXT[standard][2]
+    rows = [line for line in texts[standard].splitlines() if line.startswith(PROJECTION_BAD_VALUE_ROW)]
+    if len(rows) != 1 or phrase not in rows[0]:
+        wrong.append(f"{standard}: {phrase!r} is not in the one line that starts {PROJECTION_BAD_VALUE_ROW!r}")
+    return wrong
+
+
+def projection_text(tmp: Path) -> None:
+    """SDR-0032's texts, each once in its file: the standard's §2.1 rows of template and versions, the PROJ_BAD_VALUE
+    phrase on template in that code's row, the PROJ_REF_DRAFT row and the Draft refs paragraph, and the okf-projection
+    skill's sentences on the two warnings, the report of step 2, versions: [] and template; the check failing on each
+    text removed and on the phrase moved out of the PROJ_BAD_VALUE row"""
+    texts = {path: text(path) for path in PROJECTION_TEXT}
+    wrong = _projection_text_wrong(texts)
+    expect(not wrong, "; ".join(wrong))
+    n = sum(len(fixed) for fixed in PROJECTION_TEXT.values())
+    print(f"{n} texts of SDR-0032, each once: {', '.join(str(p) for p in PROJECTION_TEXT)}; the template phrase in the "
+          "PROJ_BAD_VALUE row")
+    plants = {f"{path.name} text {i} removed": {**texts, path: texts[path].replace(t, "", 1)}
+              for path, fixed in PROJECTION_TEXT.items() for i, t in enumerate(fixed, 1)}
+    standard = REF / "references" / "OKF-STANDARD.md"
+    phrase = PROJECTION_TEXT[standard][2]
+    plants["the template phrase moved out of the PROJ_BAD_VALUE row"] = {
+        **texts, standard: texts[standard].replace(phrase, "", 1) + "\n" + phrase + "\n"}
+    missed = [name for name, planted in plants.items() if not _projection_text_wrong(planted)]
+    expect(not missed, f"the projection text check misses: {missed}")
+    print(f"the projection text check fails on each of the {n} texts removed and on the template phrase moved out of "
+          "the PROJ_BAD_VALUE row")
 
 
 # The sentences each skill holds word for word, each once, settling a fragment's bundle (ADR-0044 decisions 1 to 6)
@@ -2558,8 +2626,9 @@ def viewer(tmp: Path) -> None:
 
 def dogfood(tmp: Path) -> None:
     """dogfood state of examples/knowledge: only its 3 known warnings; every fragment is a Knowledge Fragment
-    with a distillation_status, aliases resolved; the mapped question Runbook.owner has exactly one gap; its one
-    projection, onboarding-brief, has no findings, nor has req-0001's handoff, whose ref into the domain bundle warns
+    with a distillation_status, aliases resolved; the mapped question Runbook.owner has exactly one gap; its two
+    projections, lag-alert-summary and onboarding-brief, give their three PROJ_REF_DRAFT warnings whole and nothing
+    else, exit 0 and 1 with --strict; req-0001's handoff has no findings, and its ref into the domain bundle warns
     PROJ_DRIFT once ADR-0001 is edited on a copy; its two Request instances, req-0001 open and req-0002 closed,
     with the traces of the closing in the parent; the audit finds nothing, and an edit planted after closed_at is
     its one EDITED_AFTER_CLOSE; req-0002 reopened on a copy and closed again by okf_close.py gives the example
@@ -2600,11 +2669,13 @@ def dogfood(tmp: Path) -> None:
 
     report = json.loads(uv(S / "okf_projection.py", EX, "--json"))
     slugs = [x["slug"] for x in report["projections"]]
-    expect(slugs == ["onboarding-brief"], slugs)
-    expect(report["findings"] == [], report["findings"])
+    expect(slugs == EX_PROJECTIONS, slugs)
+    expect(report["findings"] == EX_DRAFT_REFS, report["findings"])
     left = {k: report[k] for k in ("not_checked", "to_recompute", "frozen") if report[k]}
     expect(not left, left)
-    print("projections", slugs, "with no findings")
+    uv(S / "okf_projection.py", EX, "--strict", ok=(1,))
+    print("projections", slugs, f"with their {len(EX_DRAFT_REFS)} PROJ_REF_DRAFT warnings and nothing else, exit 0 "
+          "and 1 with --strict")
     _parent_ref_drift(tmp)
 
     _closing_traces(bundle)
@@ -2616,6 +2687,12 @@ def dogfood(tmp: Path) -> None:
 
 
 _EX_OPEN = "requests/req-0001"
+# The example bundle's projections and their findings, whole (SDR-0032 decision 9)
+EX_PROJECTIONS = ["lag-alert-summary", "onboarding-brief"]
+EX_DRAFT_REFS = [{"code": "PROJ_REF_DRAFT", "level": "WARN", "slug": slug, "message": f"refs[{i}] {ref} has status: draft"}
+                 for slug, i, ref in (("lag-alert-summary", 1, "/base/runbooks/consumer-lag-alert.md"),
+                                      ("onboarding-brief", 1, "/base/runbooks/consumer-lag-alert.md"),
+                                      ("onboarding-brief", 2, "/base/runbooks/payments-dead-letter-replay.md"))]
 _EX_ADR = "base/decisions/architecture/ADR-0001-adopt-kafka.md"
 
 
@@ -3121,7 +3198,7 @@ def pr_message(tmp: Path) -> None:
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture, "tickets": tickets,
-         "metric-routing": metric_routing, "fragment-destination": fragment_destination, "person-id": person_id,
+         "metric-routing": metric_routing, "projection-text": projection_text, "fragment-destination": fragment_destination, "person-id": person_id,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
          "closing": closing, "harness": harness, "pr-message": pr_message}
