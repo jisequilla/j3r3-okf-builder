@@ -1,6 +1,6 @@
 ---
 name: okf-review
-description: Runs the double check of an OKF bundle. Lists what changed since a reference point, the changes to its Domain Profile, the concepts that break it, the open and proposed conflicts of the Conflict Log, the open questions by owner and the draft concepts no person has verified, then records the person's decision on each conflict. Its audit mode groups lint's findings by what a person must do, adds the concepts deleted or renamed unrecorded since a reference point, the concepts edited after their instance closed and the gaps that need judgment, and records the person's decision on each finding. Use when the user says “double check”, “what is pending review”, “review the knowledge changes”, “resolve this conflict”, “audit the bundle”, “knowledge audit”, “what is missing”, “okf review”, or after okf-distill has left a fragment in conflict.
+description: Runs the double check of an OKF bundle. Lists what changed since a reference point, the changes to its Domain Profile, the concepts that break it, the open and proposed conflicts of the Conflict Log, the open questions by owner and the draft concepts no person has verified, then records the person's decision on each conflict. Its audit mode groups lint's findings by what a person must do, adds the concepts deleted or renamed unrecorded since a reference point, the concepts edited after their instance closed and the gaps that need judgment, and records the person's decision on each finding. Use when the user says “double check”, “what is pending review”, “review the knowledge changes”, “resolve this conflict”, “audit the bundle”, “knowledge audit”, “what is missing”, “knowledge impact”, “okf review”, or after okf-distill has left a fragment in conflict.
 ---
 
 # okf-review
@@ -10,6 +10,8 @@ description: Runs the double check of an OKF bundle. Lists what changed since a 
 The double check: shows a person what changed in the bundle, what is in dispute and what nobody has reviewed, and records what that person decides. It decides nothing itself.
 
 When the person asks for an audit ("audit the bundle", "knowledge audit", "what is missing", optionally since a commit, tag or date), follow **Audit mode** below instead of the steps.
+
+When the person asks for the knowledge impact of a change ("knowledge impact", what level a change or a pull request has, optionally against a commit, tag or branch), follow **Knowledge impact mode** below instead of the steps.
 
 ## The person at the keyboard
 
@@ -99,3 +101,23 @@ The audit lists what the bundle is missing or gets wrong, one finding per item w
    ```
    `Accepted as is:` comes last, each item a bundle path in backticks and a short name in parentheses with no parentheses inside, so a later audit at the same reference point reads them; leave the part out when nothing was accepted. Add the **Creation**, **Update** and **Deprecation** entries of what the fixes changed, then index and validate as in step 12.
 7. **Close**: what was decided and by whom, the findings left undecided, and the number left out as accepted earlier.
+
+## Knowledge impact mode
+
+Knowledge impact is a level, 0, 1 or 2, given to a change by what it does to the bundle's concepts: OKF-STANDARD §6.1 defines it, and the mode proposes the level of one change. It never decides the level alone: the person confirms or corrects it, and the level they give is the one recorded. It changes nothing in the bundle: no concept, no fragment and no `log.md` entry.
+
+1. **Find the bundle** as in step 1: its version, its OKF profile, the Domain Profile in force and its aliases.
+2. **Read the change.** The reference point is the one the person names, a commit, a tag or a branch; by default the branch the change will be merged into, never the last review of step 2. List every file the change touches in the whole repository, not only in the bundle: in git, `git diff --name-status <ref>...HEAD` for what is committed and `git status --porcelain` for what is not. Say which reference point is used, so the person can change it. Outside git, ask the person which files the change touches.
+3. **List the concepts** the change touches, each with its bundle path, its type (aliases and local types resolved), whether it is created or edited and what the edit changes. A `Knowledge Fragment`, an `index.md` and a `log.md` are not concepts here. Then list the concepts it applies without touching them: each decision or other concept that its commits, its pull request or the person name as what it builds.
+4. **Propose one level**, with a reason of one clause that names the concepts. The level of a change is the highest that any of its files reaches.
+   - Creating a decision, a policy, a requirement or an acceptance criterion, or changing what one says, is always level 2. Correcting a typo, a link or a path in one is level 1.
+   - Any other concept is level 2 only when what it states as a rule changes; otherwise level 1.
+   - A change that touches no concept and applies one is level 1.
+   - A change that touches no concept and applies none is level 0, and so is one that only adds fragments.
+5. **Ask the person** to confirm or correct the level and the reason, showing both lists. Write nothing, the line included, before the person answers. A corrected level and reason are the ones recorded.
+6. **Give the line**, with the person's `human:<id>` (*The person at the keyboard* above) as the actor:
+   ```text
+   Knowledge impact: <n>. Reason: <reason>. Confirmed by: <actor>
+   ```
+   The line goes in the pull request's description, on a line of its own outside any commit override block. When the person confirms no id, give no line and say that the pull request is missing its confirmation.
+7. **Close**: the level recorded and who confirmed it. What a team does at each level, who approves and what waits, is the team's own rule, and knowledge impact is not change risk.
