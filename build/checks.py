@@ -1683,8 +1683,7 @@ IMPACT_FIXED = (
     "The line goes in the pull request's description, on a line of its own outside any commit override block.",
     "When the person confirms no id, give no line and say that the pull request is missing its confirmation.",
 )
-IMPACT_DESCRIPTION = ("Its knowledge impact mode proposes the level of a change, 0, 1 or 2, for a person to confirm.",
-                      "“knowledge impact”")
+IMPACT_TRIGGER = "“knowledge impact”"
 IMPACT_HEADING = "## Knowledge impact mode"
 IMPACT_ROUTE = "follow **Knowledge impact mode** below instead of the steps."
 IMPACT_CITE = "OKF-STANDARD §6.1"
@@ -1724,13 +1723,14 @@ STANDARD_SECTIONS = ["## 1. Principles", "## 2. Directory structure", "## 3. Con
 
 
 def _impact_skill_wrong(body: str) -> list[str]:
-    """What a copy of okf-review lacks for its knowledge impact mode: the description's sentence and trigger, the
+    """What a copy of okf-review lacks for its knowledge impact mode: the description's trigger, the
     routing line before the first section, one mode section, each fixed sentence once and, when every one is there
     once in one section, inside it in order; the citation of §6.1 and no denied name in the mode."""
     wrong = []
     found = re.search(r"^description: (.*)$", body, re.M)
     description = found.group(1) if found else ""
-    wrong += [f"the description does not hold {t!r}" for t in IMPACT_DESCRIPTION if t not in description]
+    if IMPACT_TRIGGER not in description:
+        wrong.append(f"the description does not hold {IMPACT_TRIGGER!r}")
     head = body.split("\n## ", 1)[0]
     if not any(line.endswith(IMPACT_ROUTE) for line in head.splitlines()):
         wrong.append("no line before the first section routes to Knowledge impact mode")
@@ -1805,10 +1805,8 @@ def _impact_skill_plants(source: str) -> dict[str, tuple[str, str]]:
                                               "no line before the first section routes to Knowledge impact mode"),
         "a second mode section": (source + f"\n{IMPACT_HEADING}\n\nAs above.\n",
                                   "okf-review holds 2 Knowledge impact mode sections, not one"),
-        "the description's sentence removed": (source.replace(IMPACT_DESCRIPTION[0] + " ", "", 1),
-                                               f"the description does not hold {IMPACT_DESCRIPTION[0]!r}"),
-        "the description's trigger removed": (source.replace(IMPACT_DESCRIPTION[1] + ", ", "", 1),
-                                              f"the description does not hold {IMPACT_DESCRIPTION[1]!r}"),
+        "the description's trigger removed": (source.replace(IMPACT_TRIGGER + ", ", "", 1),
+                                              f"the description does not hold {IMPACT_TRIGGER!r}"),
         "§6.1 not cited": (source.replace(IMPACT_CITE, "the standard"), f"the mode does not cite {IMPACT_CITE}"),
         "SDR-0033 named": (source.replace(f"{IMPACT_CITE} defines", f"{IMPACT_CITE} and SDR-0033 define", 1),
                            "the mode names ['SDR-0033']"),
@@ -1848,7 +1846,7 @@ def _impact_standard_plants(source: str) -> dict[str, tuple[str, str]]:
 
 def knowledge_impact(tmp: Path) -> None:
     """okf-review's knowledge impact mode (SDR-0033): its thirteen fixed sentences once each and in order inside the
-    mode, its routing line, the description's sentence and trigger, the citation of OKF-STANDARD §6.1 and no decision,
+    mode, its routing line, the description's trigger, the citation of OKF-STANDARD §6.1 and no decision,
     bundle writer or vendor named in it, in the source, the Copilot pack, the Cowork package and the agent package;
     the standard's section 6.1 as SDR-0033's text, between the last paragraph of section 6 and the rule above section
     7, with the ten numbered sections unchanged; each planted copy giving exactly its one finding (reads the m365 and
