@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/jisequilla/j3r3-okf-builder/compare/v0.11.0...v0.12.0) (2027-01-02)
+
+
+### Features
+
+* okf_projection.py warns PROJ_REF_DRAFT for each draft ref of a deliverable or canonical projection, accepts an optional template key and versions: [] before the first delivery (okf-3u5.4) ([#216](https://github.com/jisequilla/j3r3-okf-builder/issues/216)) ([9d20737](https://github.com/jisequilla/j3r3-okf-builder/commit/9d20737dca7fcb143a428cacef633cd2fe43fdcd))
+* okf-review's knowledge impact mode proposes a change's level, 0, 1 or 2, for a person to confirm, OKF-STANDARD §6.1 defines the levels, and the knowledge-impact step checks both (okf-3u5.7.1) ([#218](https://github.com/jisequilla/j3r3-okf-builder/issues/218)) ([410edc8](https://github.com/jisequilla/j3r3-okf-builder/commit/410edc8fb1cd46e09904870aeed9f5cae3eb41fd))
+* the built-in Domain Profile declares decision_mode (ask or return) on a Knowledge Fragment, OKF-STANDARD §4.2 defines the decision port, and okf-fragment captures a decision with the new decision-fragment template (okf-3u5.6) ([#217](https://github.com/jisequilla/j3r3-okf-builder/issues/217)) ([52c8806](https://github.com/jisequilla/j3r3-okf-builder/commit/52c8806c1ac2087f14058384e213048e75f1f901))
+
+
+### Bug Fixes
+
+* okf_obsidian.py's tests assert a null from under the type key with type aliases, and local names and type aliases given out of sorted order ([#208](https://github.com/jisequilla/j3r3-okf-builder/issues/208)) ([2839ffd](https://github.com/jisequilla/j3r3-okf-builder/commit/2839ffdb243a9073d08a01baa64724dd2577b697))
+
 ## [0.11.0](https://github.com/jisequilla/j3r3-okf-builder/compare/v0.10.0...v0.11.0) (2026-12-29)
 
 
