@@ -511,6 +511,23 @@ A kind's directory, here `requests/`: the kind's `description` from the Domain P
 
 A concept is written, and a person verifies it at Human review, against `OKF-WRITING-GUIDE.md`: each section holds only what its template's note says, and the concept follows the guide's eight style rules.
 
+### 6.1 Knowledge impact
+
+Knowledge impact is a level, 0, 1 or 2, given to a change by what it does to the bundle's concepts.
+
+| Level | When | Example |
+|---|---|---|
+| 0 | The change touches no concept; adding only fragments is level 0 | A bug fix that changes no rule; a pull request that only adds a meeting's fragment |
+| 1 | It applies existing concepts, or creates or edits concepts without changing a rule or decision | Code that implements a decision already recorded; clarifying a term's wording |
+| 2 | It creates or changes a rule or decision | A new decision; a changed policy; a use case that now states a different rule |
+
+- Creating a decision, a policy, a requirement or an acceptance criterion, or changing what one says, is always level 2. Correcting a typo, a link or a path in one is level 1.
+- Any other concept is level 2 only when what it states as a rule changes; otherwise level 1.
+- The knowledge impact mode of `okf-review` proposes the level with its reason, and a person confirms or corrects it. The skill never decides alone.
+- The pull request's description records the level, the reason and who confirmed it, in one line outside any commit override block: `Knowledge impact: <n>. Reason: <reason>. Confirmed by: <actor>`. A pull request without the three is missing its confirmation.
+- Knowledge impact is not change risk. How much damage a wrong change could do, and who may merge it, is a different measure with its own name, defined where changes are built and merged, not in this standard. The two can disagree, and a pull request may show both.
+- A team that adopts the levels cites the plugin version whose standard it read. What a team does at each level, who approves and what waits, is that team's own rule, not this standard's.
+
 ---
 
 ## 7. Conformance

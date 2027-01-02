@@ -1663,6 +1663,224 @@ def person_id(tmp: Path) -> None:
           f"its own finding")
 
 
+# The knowledge impact mode of okf-review (SDR-0033): the sentences it holds word for word, each once and in this
+# order inside the mode
+IMPACT_FIXED = (
+    "It never decides the level alone: the person confirms or corrects it, and the level they give is the one "
+    "recorded.",
+    "It changes nothing in the bundle: no concept, no fragment and no `log.md` entry.",
+    "The reference point is the one the person names, a commit, a tag or a branch; by default the branch the change "
+    "will be merged into, never the last review of step 2.",
+    "A `Knowledge Fragment`, an `index.md` and a `log.md` are not concepts here.",
+    "The level of a change is the highest that any of its files reaches.",
+    "Creating a decision, a policy, a requirement or an acceptance criterion, or changing what one says, is always "
+    "level 2. Correcting a typo, a link or a path in one is level 1.",
+    "Any other concept is level 2 only when what it states as a rule changes; otherwise level 1.",
+    "A change that touches no concept and applies one is level 1.",
+    "A change that touches no concept and applies none is level 0, and so is one that only adds fragments.",
+    "Write nothing, the line included, before the person answers.",
+    "Knowledge impact: <n>. Reason: <reason>. Confirmed by: <actor>",
+    "The line goes in the pull request's description, on a line of its own outside any commit override block.",
+    "When the person confirms no id, give no line and say that the pull request is missing its confirmation.",
+)
+IMPACT_DESCRIPTION = ("Its knowledge impact mode proposes the level of a change, 0, 1 or 2, for a person to confirm.",
+                      "“knowledge impact”")
+IMPACT_HEADING = "## Knowledge impact mode"
+IMPACT_ROUTE = "follow **Knowledge impact mode** below instead of the steps."
+IMPACT_CITE = "OKF-STANDARD §6.1"
+IMPACT_SECTION = re.compile(r"^## Knowledge impact mode\n.*?(?=^## |\Z)", re.M | re.S)
+# The mode names no decision of this repository, nothing that writes to the bundle and no vendor (AGENTS.md rule 5)
+IMPACT_DENIED = re.compile(r"\b(?:SDR|DEC|ADR)-\d+|okf-capture|okf-fragment|okf-distill|okf_index|\* \*\*"
+                           r"|\b(?i:AskUserQuestion|Claude|Copilot|Gemini|GitHub|gh)\b")
+# Section 6.1 of the standard as SDR-0033 decides it, whole, between the last paragraph of section 6 and the rule
+# above section 7
+IMPACT_STANDARD_HEADING = "### 6.1 Knowledge impact"
+IMPACT_STANDARD = """### 6.1 Knowledge impact
+
+Knowledge impact is a level, 0, 1 or 2, given to a change by what it does to the bundle's concepts.
+
+| Level | When | Example |
+|---|---|---|
+| 0 | The change touches no concept; adding only fragments is level 0 | A bug fix that changes no rule; a pull request that only adds a meeting's fragment |
+| 1 | It applies existing concepts, or creates or edits concepts without changing a rule or decision | Code that implements a decision already recorded; clarifying a term's wording |
+| 2 | It creates or changes a rule or decision | A new decision; a changed policy; a use case that now states a different rule |
+
+- Creating a decision, a policy, a requirement or an acceptance criterion, or changing what one says, is always level 2. Correcting a typo, a link or a path in one is level 1.
+- Any other concept is level 2 only when what it states as a rule changes; otherwise level 1.
+- The knowledge impact mode of `okf-review` proposes the level with its reason, and a person confirms or corrects it. The skill never decides alone.
+- The pull request's description records the level, the reason and who confirmed it, in one line outside any commit override block: `Knowledge impact: <n>. Reason: <reason>. Confirmed by: <actor>`. A pull request without the three is missing its confirmation.
+- Knowledge impact is not change risk. How much damage a wrong change could do, and who may merge it, is a different measure with its own name, defined where changes are built and merged, not in this standard. The two can disagree, and a pull request may show both.
+- A team that adopts the levels cites the plugin version whose standard it read. What a team does at each level, who approves and what waits, is that team's own rule, not this standard's."""
+IMPACT_SIX_LAST = ("A concept is written, and a person verifies it at Human review, against `OKF-WRITING-GUIDE.md`: each "
+                   "section holds only what its template's note says, and the concept follows the guide's eight style "
+                   "rules.")
+IMPACT_SEVEN = "\n\n---\n\n## 7. Conformance\n"
+IMPACT_STANDARD_SECTION = re.compile(r"^### 6\.1 Knowledge impact\n.*?(?=\n+(?:---\n|#{2,3} )|\Z)", re.M | re.S)
+# The standard's numbered sections, which section 6.1 leaves as they are
+STANDARD_SECTIONS = ["## 1. Principles", "## 2. Directory structure", "## 3. Concept document",
+                     "## 4. Profile type vocabulary", "## 5. Reserved files", "## 6. Knowledge lifecycle",
+                     "## 7. Conformance", "## 8. Consumption by agents (Claude Code / Cowork)",
+                     "## 9. Supported OKF and profile versions", "## 10. References"]
+
+
+def _impact_skill_wrong(body: str) -> list[str]:
+    """What a copy of okf-review lacks for its knowledge impact mode: the description's sentence and trigger, the
+    routing line before the first section, one mode section, each fixed sentence once and, when every one is there
+    once in one section, inside it in order; the citation of §6.1 and no denied name in the mode."""
+    wrong = []
+    found = re.search(r"^description: (.*)$", body, re.M)
+    description = found.group(1) if found else ""
+    wrong += [f"the description does not hold {t!r}" for t in IMPACT_DESCRIPTION if t not in description]
+    head = body.split("\n## ", 1)[0]
+    if not any(line.endswith(IMPACT_ROUTE) for line in head.splitlines()):
+        wrong.append("no line before the first section routes to Knowledge impact mode")
+    sections = body.splitlines().count(IMPACT_HEADING)
+    if sections != 1:
+        wrong.append(f"okf-review holds {sections} Knowledge impact mode sections, not one")
+    counts = [body.count(s) for s in IMPACT_FIXED]
+    wrong += [f"okf-review holds '{s}' {n} times, not once" for s, n in zip(IMPACT_FIXED, counts) if n != 1]
+    mode = "\n".join(m.group(0) for m in IMPACT_SECTION.finditer(body))
+    if sections == 1 and counts == [1] * len(IMPACT_FIXED):
+        at = [mode.find(s) for s in IMPACT_FIXED]
+        if -1 in at or at != sorted(at):
+            wrong.append("the fixed sentences are not inside the mode in their order")
+    if mode and IMPACT_CITE not in mode:
+        wrong.append(f"the mode does not cite {IMPACT_CITE}")
+    denied = sorted({m.group(0) for m in IMPACT_DENIED.finditer(mode)})
+    if denied:
+        wrong.append(f"the mode names {denied}")
+    return wrong
+
+
+def _impact_standard_wrong(body: str) -> list[str]:
+    """What a copy of the standard lacks: its ten numbered sections as they are, one section 6.1 equal to
+    IMPACT_STANDARD and, when it is, standing between the last paragraph of section 6 and the rule above section 7."""
+    wrong = []
+    numbered = [line for line in body.splitlines() if re.match(r"## \d+\. ", line)]
+    if numbered != STANDARD_SECTIONS:
+        wrong.append(f"the standard's numbered sections are {numbered}, not {STANDARD_SECTIONS}")
+    n = body.splitlines().count(IMPACT_STANDARD_HEADING)
+    if n != 1:
+        return wrong + [f"the standard holds {n} sections 6.1 Knowledge impact, not one"]
+    section = IMPACT_STANDARD_SECTION.search(body)
+    if section.group(0) != IMPACT_STANDARD:
+        wrong.append("section 6.1 differs from SDR-0033's text")
+    elif not (body[:section.start()].endswith(IMPACT_SIX_LAST + "\n\n")
+              and body[section.end():].startswith(IMPACT_SEVEN)):
+        wrong.append("section 6.1 is not between the last paragraph of section 6 and the rule above section 7")
+    return wrong
+
+
+def _impact_skill_plants(source: str) -> dict[str, tuple[str, str]]:
+    """The planted copies of okf-review, each with the start of the one finding it must give."""
+    s = IMPACT_FIXED
+    held = lambda i, n=0: f"okf-review holds '{s[i - 1]}' {n} times, not once"  # noqa: E731
+    order = "the fixed sentences are not inside the mode in their order"
+    reworded = lambda i, old, new: source.replace(s[i - 1], s[i - 1].replace(old, new, 1), 1)  # noqa: E731
+    return {
+        "sentence 1 removed": (source.replace(s[0], "", 1), held(1)),
+        "sentence 2 replaced by a log entry": (source.replace(s[1], "It adds an entry to the log.", 1), held(2)),
+        "a log entry's form after sentence 2": (
+            source.replace(s[1], s[1] + " Then add `* **Update**: the level` to the log.", 1), "the mode names ['* **']"),
+        "okf-fragment after sentence 13": (source.replace(s[12], s[12] + " Keep the answer with `okf-fragment`.", 1),
+                                           "the mode names ['okf-fragment']"),
+        "sentence 3 allowing the last review": (reworded(3, "never the last review of step 2",
+                                                         "or the last review of step 2"), held(3)),
+        "sentence 4 removed": (source.replace(s[3], "", 1), held(4)),
+        "sentence 5 on the first file": (reworded(5, "the highest that any of its files reaches",
+                                                  "the one its first file reaches"), held(5)),
+        "sentence 6 unless the person says otherwise": (
+            reworded(6, "is always level 2", "is level 2 unless the person says otherwise"), held(6)),
+        "sentence 7 whenever edited": (reworded(7, "only when what it states as a rule changes; otherwise level 1",
+                                                "whenever it is edited"), held(7)),
+        "sentence 8 at level 0": (reworded(8, "level 1", "level 0"), held(8)),
+        "sentence 9 removed": (source.replace(s[8], "", 1), held(9)),
+        "sentence 10 until": (reworded(10, "before", "until"), held(10)),
+        "sentence 11 doubled at the end": (source + "\n" + s[10] + "\n", held(11, 2)),
+        "sentence 11 above sentence 10": (source.replace(s[10], "", 1).replace(s[9], s[10] + " " + s[9], 1), order),
+        "sentence 12 above ## Steps": (source.replace(s[11], "", 1).replace("\n## Steps\n", f"\n{s[11]}\n\n## Steps\n", 1),
+                                       order),
+        "sentence 13 removed": (source.replace(s[12], "", 1), held(13)),
+        "the routing line's ending removed": (source.replace(IMPACT_ROUTE, "", 1),
+                                              "no line before the first section routes to Knowledge impact mode"),
+        "a second mode section": (source + f"\n{IMPACT_HEADING}\n\nAs above.\n",
+                                  "okf-review holds 2 Knowledge impact mode sections, not one"),
+        "the description's sentence removed": (source.replace(IMPACT_DESCRIPTION[0] + " ", "", 1),
+                                               f"the description does not hold {IMPACT_DESCRIPTION[0]!r}"),
+        "the description's trigger removed": (source.replace(IMPACT_DESCRIPTION[1] + ", ", "", 1),
+                                              f"the description does not hold {IMPACT_DESCRIPTION[1]!r}"),
+        "§6.1 not cited": (source.replace(IMPACT_CITE, "the standard"), f"the mode does not cite {IMPACT_CITE}"),
+        "SDR-0033 named": (source.replace(f"{IMPACT_CITE} defines", f"{IMPACT_CITE} and SDR-0033 define", 1),
+                           "the mode names ['SDR-0033']"),
+        "AskUserQuestion named": (source.replace("**Ask the person** to", "**Ask the person** with AskUserQuestion to", 1),
+                                  "the mode names ['AskUserQuestion']"),
+    }
+
+
+def _impact_standard_plants(source: str) -> dict[str, tuple[str, str]]:
+    """The planted copies of the standard, each with the start of the one finding it must give."""
+    differs = "section 6.1 differs from SDR-0033's text"
+    between = "section 6.1 is not between the last paragraph of section 6 and the rule above section 7"
+    rows = IMPACT_STANDARD.splitlines()
+    level2 = next(r for r in rows if r.startswith("| 2 |"))
+    decision4 = next(r for r in rows if r.startswith("- The knowledge impact mode of"))
+    section8 = "\n\n---\n\n## 8. "
+    return {
+        "the level 1 row narrowed": (source.replace(
+            "or creates or edits concepts without changing a rule or decision", "or edits concepts", 1), differs),
+        "the level 2 row removed": (source.replace(level2 + "\n", "", 1), differs),
+        "a level 3 row added": (source.replace(level2, level2 + "\n| 3 | It removes a rule | A deleted policy |", 1),
+                                differs),
+        "the item of decision 4 removed": (source.replace(decision4 + "\n", "", 1), differs),
+        "'not change risk' removed": (source.replace("Knowledge impact is not change risk. ", "", 1), differs),
+        "the plugin version removed": (source.replace(
+            "A team that adopts the levels cites the plugin version whose standard it read. ", "", 1), differs),
+        "the team's rule given to the standard": (source.replace("is that team's own rule", "is set by this standard", 1),
+                                                  differs),
+        "the heading numbered 6.2": (source.replace(IMPACT_STANDARD_HEADING, "### 6.2 Knowledge impact", 1),
+                                     "the standard holds 0 sections 6.1 Knowledge impact, not one"),
+        "a section 11 added": (source + "\n## 11. Knowledge impact in practice\n", "the standard's numbered sections are"),
+        "section 6.1 moved to the end of section 7": (source.replace("\n\n" + IMPACT_STANDARD, "", 1).replace(
+            section8, "\n\n" + IMPACT_STANDARD + section8, 1), between),
+        "the last paragraph of section 6 deleted": (source.replace(IMPACT_SIX_LAST + "\n\n", "", 1), between),
+    }
+
+
+def knowledge_impact(tmp: Path) -> None:
+    """okf-review's knowledge impact mode (SDR-0033): its thirteen fixed sentences once each and in order inside the
+    mode, its routing line, the description's sentence and trigger, the citation of OKF-STANDARD §6.1 and no decision,
+    bundle writer or vendor named in it, in the source, the Copilot pack, the Cowork package and the agent package;
+    the standard's section 6.1 as SDR-0033's text, between the last paragraph of section 6 and the rule above section
+    7, with the ten numbered sections unchanged; each planted copy giving exactly its one finding (reads the m365 and
+    copilot steps' output)"""
+    places = {"source": PLUGIN / "skills", "Copilot pack": Path("dist/copilot/.github/skills"),
+              "Cowork package": M365, "agent package": Path("dist/m365/agent-package/skills")}
+    for where, root in places.items():
+        wrong = _impact_skill_wrong(text(root / "okf-review" / "SKILL.md"))
+        expect(not wrong, f"okf-review in the {where}: {'; '.join(wrong)}")
+    standard_path = REF / "references" / "OKF-STANDARD.md"
+    standard = text(standard_path)
+    wrong = _impact_standard_wrong(standard)
+    expect(not wrong, f"{standard_path}: {'; '.join(wrong)}")
+    print(f"okf-review holds its knowledge impact mode, its {len(IMPACT_FIXED)} fixed sentences once each and in "
+          f"order, in the {', '.join(places)}; {standard_path} holds section 6.1 as SDR-0033's text, between section 6 "
+          f"and section 7, and its {len(STANDARD_SECTIONS)} numbered sections")
+
+    source = text(places["source"] / "okf-review" / "SKILL.md")
+    plants = [(name, body, finding, _impact_skill_wrong) for name, (body, finding) in _impact_skill_plants(source).items()]
+    plants += [(name, body, finding, _impact_standard_wrong)
+               for name, (body, finding) in _impact_standard_plants(standard).items()]
+    missed = []
+    for name, body, finding, finder in plants:
+        got = finder(body)
+        if body in (source, standard) or len(got) != 1 or not got[0].startswith(finding):
+            missed.append(f"{name}: {got}")
+        else:
+            print(f"planted {name}: {got[0]}")
+    expect(not missed, f"the knowledge impact check does not give exactly its one finding for: {missed}")
+    print(f"each of the {len(plants)} planted copies gives exactly its one finding")
+
+
 def bundles(tmp: Path) -> None:
     """this repo's bundles are on knowledge/3.0; the 2.0 fixture equals examples/knowledge at 00e510e, before
     its migration"""
@@ -3310,7 +3528,7 @@ STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "dec
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture, "tickets": tickets,
          "metric-routing": metric_routing, "projection-text": projection_text, "fragment-destination": fragment_destination, "decision-port": decision_port,
-         "person-id": person_id,
+         "person-id": person_id, "knowledge-impact": knowledge_impact,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
          "closing": closing, "harness": harness, "pr-message": pr_message}
