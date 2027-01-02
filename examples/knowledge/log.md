@@ -1,5 +1,8 @@
 # Bundle history
 
+## 2026-11-16
+* **Creation**: the projection `projections/lag-alert-summary/`, deliverable and composed, delivered once to team:merchant-support: a half-page note on the payments consumer lag alert for the merchant support team of Demo Payments, composed from [ADR-0001](/base/decisions/architecture/ADR-0001-adopt-kafka.md), which is stable, and the [Payments consumer lag alert](/base/runbooks/consumer-lag-alert.md), which is in draft, with the okf-projection skill; its ref hashes written by `okf_projection.py --record-hashes lag-alert-summary`. It shows the warning PROJ_REF_DRAFT for its draft ref beside a stable one. It is not a concept: okf-lint skips it and `okf_projection.py` checks it.
+
 ## 2026-11-14
 * **Migration**: 1 decision moved, each to the directory of its type, links rewritten in 6 files, with okf-migrate --move-decisions: `base/decisions/ADR-0001-adopt-kafka.md` → `base/decisions/architecture/ADR-0001-adopt-kafka.md`.
 

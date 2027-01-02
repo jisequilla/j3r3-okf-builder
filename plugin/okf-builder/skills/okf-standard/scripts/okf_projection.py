@@ -20,6 +20,15 @@ Usage:
   closed. While the instance is not closed it is checked like any ref, in the bundle it names; once closed only its
   shape and its sha256 are checked, and in an extracted instance (closed, no parent) `bundle` is `..` segments, never
   resolved. A ref without `bundle` is read in this bundle, as always.
+- `template` (SDR-0032 decision 7) is optional free text, PROJ_BAD_VALUE when present and not a string; its value is
+  never read. On a deliverable projection `versions` must be present, and an empty list, `versions: []`, is valid
+  before the first delivery (decision 8); no value, '' and {} are still PROJ_MISSING_KEY.
+- Draft refs (SDR-0032), the warning PROJ_REF_DRAFT: each ref of a deliverable or canonical projection that is not
+  frozen whose concept says `status: draft` in its frontmatter, as written (no alias resolved); a ref to a directory,
+  once for each draft .md file under it at any depth, in bundle-path order. Only refs under /base/ are read, never a
+  projection nor content.md; a ref that is not well formed or does not exist, and a parent ref of a closed instance,
+  are passed over; a file whose frontmatter cannot be read has no status. It is reported for every nature, after the
+  projection's manifest errors and before its drift, and stops neither the drift check nor --record-hashes.
 - Drift by nature (decision 4), the warning PROJ_DRIFT: a composed ref whose SHA-256 (the file's bytes; for a
   projection directory, its content.md) is not the recorded one; a rendered projection whose `render`, run with
   --run-render, writes a file into $OKF_PROJECTION_OUT that differs from the file of the same relative path in the
@@ -32,7 +41,7 @@ Usage:
   other byte left as it was; exit 2, changing nothing, when the slug is not a composed projection, is frozen, its
   manifest has errors besides its sha256 values, a ref is not a one-line `{ path: ..., sha256: ... }` flow map (with
   `bundle` for a parent ref), or a parent ref is in a closed instance or names no bundle of the parent chain.
-- Exit: 2 without a bundle; 1 if any error, or any warning with --strict; else 0.
+- Exit: 2 without a bundle; 1 if any error, or any warning (PROJ_DRIFT, PROJ_REF_DRAFT) with --strict; else 0.
 """
 from __future__ import annotations
 
@@ -51,12 +60,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from okf_common import PROJECTIONS_DIR, find_bundle, root_frontmatter, yaml  # noqa: E402
+from okf_common import (PROJECTIONS_DIR, find_bundle, parse_yaml, read_text, root_frontmatter,  # noqa: E402
+                        split_frontmatter, yaml)
 from okf_lint import mask_secrets  # noqa: E402
 
 MANIFEST = "projection.yaml"
 CONTENT = "content.md"
 LIFECYCLES = ("canonical", "deliverable", "transient")  # ordered from the most stable
+DRAFT_LIFECYCLES = ("deliverable", "canonical")  # the lifecycles whose draft refs warn (SDR-0032 decision 2)
 NATURES = ("rendered", "composed", "recomputable")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 REF_RE = re.compile(r"^/(?:base/[^/].*|projections/[^/]+(?:/.*)?)$")
@@ -207,6 +218,8 @@ def check_manifest(bundle: Path, slug: str, m: dict, lifecycles: dict[str, str |
         add("PROJ_BAD_VALUE", f"nature '{nature}' is not one of {', '.join(NATURES)}")
     if "frozen" in m and not isinstance(m["frozen"], bool):
         add("PROJ_BAD_VALUE", f"frozen '{m['frozen']}' is not a boolean (true or false)")
+    if "template" in m and not isinstance(m["template"], str):
+        add("PROJ_BAD_VALUE", "template is not text (a string)")
     if nature in ("rendered", "composed") and _missing(m, "refs"):
         add("PROJ_MISSING_KEY", f"missing key 'refs' (required on a {nature} projection)")
     if nature == "rendered":
@@ -216,7 +229,7 @@ def check_manifest(bundle: Path, slug: str, m: dict, lifecycles: dict[str, str |
             add("PROJ_BAD_VALUE", "render is not a command (a string)")
     if lifecycle == "deliverable":
         versions = m.get("versions")
-        if _missing(m, "versions"):
+        if versions != [] and _missing(m, "versions"):  # an empty list: not delivered yet (SDR-0032 decision 8)
             add("PROJ_MISSING_KEY", "missing key 'versions' (required on a deliverable projection)")
         elif not isinstance(versions, list):
             add("PROJ_BAD_VALUE", "versions is not a list")
@@ -289,6 +302,52 @@ def _check_parent_ref(i: int, ref: dict, nature, parents: Parents, add) -> None:
         add("PROJ_REF_MISSING", f"refs[{i}] {label} does not exist")
     elif nature == "composed" and not target.is_file():
         add("PROJ_REF_MISSING", f"refs[{i}] {label}: no file to hash (a directory)")
+
+
+def concept_status(path: Path) -> object:
+    """The `status` a concept's frontmatter says, as written; None when the file has no frontmatter or it cannot be
+    read or parsed."""
+    text, _ = read_text(path)
+    raw, _ = split_frontmatter(text or "")
+    if raw is None:
+        return None
+    try:
+        return parse_yaml(raw).get("status")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _is_draft(path: Path) -> bool:
+    return str(concept_status(path) or "").strip() == "draft"
+
+
+def draft_refs(bundle: Path, slug: str, m: dict, parents: Parents) -> list[dict]:
+    """PROJ_REF_DRAFT for each ref of a deliverable or canonical projection that is not frozen whose concept says
+    status: draft; for a ref to a directory, once for each draft .md file under it, in bundle-path order (SDR-0032)."""
+    refs = m.get("refs")
+    if m.get("lifecycle") not in DRAFT_LIFECYCLES or m.get("frozen") is True or not isinstance(refs, list):
+        return []
+    out = []
+    for i, ref in enumerate(refs):
+        path = ref_path(ref)
+        if not isinstance(path, str) or not BASE_REF_RE.match(path) or ".." in path.split("/"):
+            continue
+        where, prefix = bundle, ""
+        if is_parent_ref(ref):
+            where, why = parent_bundle(ref["bundle"], parents)
+            if why or where is None:
+                continue
+            prefix = f"{ref['bundle']}:"
+        target = where.joinpath(*path.lstrip("/").split("/"))
+        label = ref_label(ref)
+        if target.is_file():
+            if _is_draft(target):
+                out.append(f"refs[{i}] {label} has status: draft")
+        elif target.is_dir():
+            concepts = sorted("/" + f.relative_to(where).as_posix() for f in target.rglob("*.md") if f.is_file())
+            out += [f"refs[{i}] {label}: {prefix}{c} has status: draft" for c in concepts
+                    if _is_draft(where.joinpath(*c.lstrip("/").split("/")))]
+    return [{"code": "PROJ_REF_DRAFT", "level": "WARN", "slug": slug, "message": msg} for msg in out]
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess | None:
@@ -426,6 +485,7 @@ def check(bundle: Path, run_render_flag: bool = False) -> dict:
             continue
         own = check_manifest(bundle, slug, m, lifecycles, parents)
         report["findings"] += own
+        report["findings"] += draft_refs(bundle, slug, m, parents)
         nature = m.get("nature")
         if frozen:
             report["frozen"].append(slug)
@@ -506,7 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Check knowledge projections: projection.yaml, dependencies and drift.")
     ap.add_argument("bundle", nargs="?")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--strict", action="store_true", help="exit 1 on warnings (PROJ_DRIFT) too")
+    ap.add_argument("--strict", action="store_true", help="exit 1 on warnings (PROJ_DRIFT, PROJ_REF_DRAFT) too")
     ap.add_argument("--run-render", action="store_true",
                     help="run each rendered projection's render command (only when a person asks)")
     ap.add_argument("--record-hashes", metavar="SLUG", help="write a composed projection's current ref hashes")
@@ -1162,6 +1222,207 @@ def test_a_parent_that_cannot_be_read_ends_the_chain_and_changes_nothing_without
             locked.chmod(0o755)
         want = report if want is None else want
         assert report == want and report["findings"], (parent, report)
+
+
+# Draft refs (SDR-0032): base/runbooks/a.md says status: draft and base/runbooks/s.md status: stable.
+DRAFT_A, STABLE_S = "/base/runbooks/a.md", "/base/runbooks/s.md"
+
+
+def _concept(status: str | None = None, extra: str = "") -> str:
+    return "---\ntype: Runbook\ntitle: X\n" + (f"status: {status}\n" if status else "") + extra + "---\n\nX.\n"
+
+
+def _drafts(tmp: Path, projections: dict, files: dict | None = None) -> Path:
+    return _bundle(tmp, projections, {"base/runbooks/a.md": _concept("draft"), "base/runbooks/s.md": _concept("stable"),
+                                      **(files or {})})
+
+
+def _manifest(refs: str, lifecycle: str = "canonical", nature: str = "recomputable", extra: str = "") -> str:
+    return (f"lifecycle: {lifecycle}\nnature: {nature}\nintent: x\nrefs: {refs}\n"
+            + ("versions: [{ version: '1', date: 2026-11-01 }]\n" if lifecycle == "deliverable" else "") + extra)
+
+
+def _draft(slug: str, message: str) -> dict:
+    return {"code": "PROJ_REF_DRAFT", "level": "WARN", "slug": slug, "message": message}
+
+
+def test_a_draft_ref_is_one_proj_ref_draft_warning_and_the_exit_changes_only_with_strict(tmp_path, capsys):
+    k = _drafts(tmp_path, {"handoff": _manifest(f"[{DRAFT_A}, {STABLE_S}]", lifecycle="deliverable")})
+    warning = _draft("handoff", "refs[0] /base/runbooks/a.md has status: draft")
+    assert check(k)["findings"] == [warning]
+    capsys.readouterr()
+    assert main([str(k)]) == 0
+    notice = (f"handoff is recomputable: recompute it by hand, rerunning the procedure in its {CONTENT}, and propose "
+              "the difference for a person to approve")
+    assert capsys.readouterr().out.splitlines() == [
+        f"NOTICE {notice}", "WARN PROJ_REF_DRAFT handoff: refs[0] /base/runbooks/a.md has status: draft",
+        "to_recompute: handoff", "1 projections · 0 errors · 1 warnings"]
+    assert main([str(k), "--strict"]) == 1
+    capsys.readouterr()
+    assert main([str(k), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "projections": [{"slug": "handoff", "lifecycle": "deliverable", "nature": "recomputable", "frozen": False}],
+        "findings": [warning], "not_checked": [], "to_recompute": ["handoff"], "frozen": [], "notices": [notice]}
+
+
+def test_proj_ref_draft_is_for_deliverable_and_canonical_projections_never_transient(tmp_path):
+    k = _drafts(tmp_path, {lc: _manifest(f"[{DRAFT_A}]", lifecycle=lc) for lc in LIFECYCLES})
+    assert check(k)["findings"] == [_draft(lc, "refs[0] /base/runbooks/a.md has status: draft")
+                                    for lc in ("canonical", "deliverable")]
+
+
+def test_no_status_deprecated_a_projection_ref_and_a_frozen_projection_do_not_warn(tmp_path):
+    k = _drafts(tmp_path, {
+        "stable": _manifest(f"[{STABLE_S}]"),
+        "bare": _manifest("[/base/runbooks/bare.md]"),
+        "old": _manifest("[/base/runbooks/old.md]"),
+        "src": {MANIFEST: "lifecycle: canonical\nnature: recomputable\nintent: x\n", CONTENT: _concept("draft")},
+        "projection": _manifest("[/projections/src, /projections/src/content.md]"),
+        "frozen": _manifest(f"[{DRAFT_A}]", extra="frozen: true\n"),
+        "unreadable": _manifest("[/base/runbooks/broken.md, /base/runbooks/date.md, /base/runbooks/notes.txt]"),
+        "control": _manifest(f"[{DRAFT_A}]"),
+    }, files={"base/runbooks/bare.md": _concept(), "base/runbooks/old.md": _concept("deprecated"),
+              "base/runbooks/broken.md": "---\nstatus: [draft\n---\n\nX.\n",
+              "base/runbooks/date.md": _concept("draft", "review_on: 2026-99-99\n"),
+              "base/runbooks/notes.txt": "status: draft\n"})
+    r = check(k)
+    assert r["findings"] == [_draft("control", "refs[0] /base/runbooks/a.md has status: draft")]
+    assert r["frozen"] == ["frozen"]
+
+
+def test_a_directory_ref_warns_once_for_each_draft_concept_under_it(tmp_path):
+    k = _drafts(tmp_path, {"r": _manifest("[/base/runbooks/, /base/domain]", nature="rendered", extra="render: 'true'\n")},
+                files={"base/runbooks/z.md": _concept("draft"), "base/runbooks/deep/m.md": _concept("draft")})
+    r = check(k)
+    assert r["findings"] == [_draft("r", f"refs[0] /base/runbooks/: /base/runbooks/{c} has status: draft")
+                             for c in ("a.md", "deep/m.md", "z.md")]
+    assert r["not_checked"] == ["r"]
+
+
+def _draft_tree(tmp: Path, state: str) -> Path:
+    d, i, _ = _tree(tmp, state)
+    (d / "base" / "usecases").mkdir(parents=True)
+    (d / "base" / "usecases" / "uc-07.md").write_text(_concept("draft"), encoding="utf-8")
+    (i / "base" / "domain" / "beta.md").write_text(_concept("draft"), encoding="utf-8")
+    _project(i, "handoff", _manifest(f"[{{ bundle: ../.., path: /base/usecases/uc-07.md, sha256: {HEX} }}, "
+                                     "/base/domain/beta.md]", lifecycle="deliverable"))
+    _project(i, "brief", _manifest("[{ bundle: ../.., path: /base/usecases }]"))
+    return i
+
+
+def test_a_parent_ref_warns_while_the_instance_is_open_and_not_once_it_is_closed(tmp_path):
+    beta = _draft("handoff", "refs[1] /base/domain/beta.md has status: draft")
+    assert check(_draft_tree(tmp_path / "open", "open"))["findings"] == [
+        _draft("brief", "refs[0] ../..:/base/usecases: ../..:/base/usecases/uc-07.md has status: draft"),
+        _draft("handoff", "refs[0] ../..:/base/usecases/uc-07.md has status: draft"), beta]
+    assert check(_draft_tree(tmp_path / "closed", "closed"))["findings"] == [beta]
+
+
+def test_the_content_never_silences_proj_ref_draft(tmp_path):
+    k = _drafts(tmp_path, {"handoff": {
+        MANIFEST: _manifest(f"[{DRAFT_A}]", lifecycle="deliverable"),
+        CONTENT: f"# Handoff\n\n## Pending verification\n\n- {DRAFT_A}\n"}})
+    assert check(k)["findings"] == [_draft("handoff", "refs[0] /base/runbooks/a.md has status: draft")]
+
+
+def test_proj_ref_draft_is_reported_for_every_nature_beside_errors_and_before_drift(tmp_path, capsys):
+    k = _drafts(tmp_path, {
+        "composed": _manifest(f"[{{ path: {DRAFT_A}, sha256: {HEX} }}]", nature="composed"),
+        "error": _manifest(f"[{DRAFT_A}]").replace("intent: x\n", ""),
+        "recomputable": _manifest(f"[{DRAFT_A}]"),
+        "rendered": _manifest(f"[{DRAFT_A}]", nature="rendered", extra="render: 'true'\n"),
+    })
+    assert _codes(check(k)) == [("PROJ_REF_DRAFT", "composed"), ("PROJ_DRIFT", "composed"),
+                                ("PROJ_MISSING_KEY", "error"), ("PROJ_REF_DRAFT", "error"),
+                                ("PROJ_REF_DRAFT", "recomputable"), ("PROJ_REF_DRAFT", "rendered")]
+    assert main([str(k), "--record-hashes", "composed"]) == 0
+    assert yaml.safe_load((k / "projections" / "composed" / MANIFEST).read_text(encoding="utf-8"))["refs"][0][
+        "sha256"] == _sha(k, "base/runbooks/a.md")
+    assert [(c, s) for c, s in _codes(check(k)) if s == "composed"] == [("PROJ_REF_DRAFT", "composed")]
+    capsys.readouterr()
+
+
+def test_template_is_optional_text_and_a_value_that_is_not_text_is_proj_bad_value(tmp_path, capsys):
+    base = "lifecycle: canonical\nnature: recomputable\nintent: x\n"
+    lines = {"none": "", "handoff": "template: handoff\n", "brief": "template: brief\n", "empty": "template: ''\n",
+             "number": "template: 3\n", "list": "template: [handoff]\n", "no-value": "template:\n"}
+    k = _bundle(tmp_path, {slug: base + line for slug, line in lines.items()})
+    assert [(f["slug"], f["code"], f["level"], f["message"]) for f in check(k)["findings"]] == [
+        (slug, "PROJ_BAD_VALUE", "ERROR", "template is not text (a string)") for slug in ("list", "no-value", "number")]
+    assert main([str(k), "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["projections"] == [
+        {"slug": slug, "lifecycle": "canonical", "nature": "recomputable", "frozen": False} for slug in sorted(lines)]
+
+
+def test_versions_may_be_an_empty_list_on_a_deliverable_projection_and_must_be_present(tmp_path, capsys):
+    base = "lifecycle: deliverable\nnature: composed\nintent: x\nrefs: [{ path: /base/domain/alpha.md, sha256: pending }]\n"
+    lines = {"empty": "versions: []\n", "absent": "", "no-value": "versions:\n", "blank": "versions: ''\n",
+             "map": "versions: {}\n"}
+    k = _bundle(tmp_path, {slug: base + line for slug, line in lines.items()})
+    missing = "missing key 'versions' (required on a deliverable projection)"
+    sha = "refs[0].sha256 of /base/domain/alpha.md is not 64 lowercase hex characters"
+    found = [(f["slug"], f["code"], f["message"]) for f in check(k)["findings"]]
+    assert found == [("absent", "PROJ_MISSING_KEY", missing), ("absent", "PROJ_BAD_VALUE", sha),
+                     ("blank", "PROJ_MISSING_KEY", missing), ("blank", "PROJ_BAD_VALUE", sha),
+                     ("empty", "PROJ_BAD_VALUE", sha),
+                     ("map", "PROJ_MISSING_KEY", missing), ("map", "PROJ_BAD_VALUE", sha),
+                     ("no-value", "PROJ_MISSING_KEY", missing), ("no-value", "PROJ_BAD_VALUE", sha)]
+    absent = (k / "projections" / "absent" / MANIFEST).read_bytes()
+    assert main([str(k), "--record-hashes", "empty"]) == 0
+    assert yaml.safe_load((k / "projections" / "empty" / MANIFEST).read_text(encoding="utf-8"))["refs"][0][
+        "sha256"] == _sha(k, "base/domain/alpha.md")
+    assert [f for f in check(k)["findings"] if f["slug"] == "empty"] == []
+    assert main([str(k), "--record-hashes", "absent"]) == 2
+    assert (k / "projections" / "absent" / MANIFEST).read_bytes() == absent
+    capsys.readouterr()
+
+
+def test_an_empty_list_is_still_a_missing_key_for_every_other_key(tmp_path):
+    k = _bundle(tmp_path, {
+        "composed": "lifecycle: canonical\nnature: composed\nintent: x\nrefs: []\n",
+        "rendered": "lifecycle: canonical\nnature: rendered\nintent: x\nrefs: []\nrender: 'true'\n",
+        "lifecycle": "lifecycle: []\nnature: recomputable\nintent: x\n",
+        "nature": "lifecycle: canonical\nnature: []\nintent: x\n",
+        "intent": "lifecycle: canonical\nnature: recomputable\nintent: []\n",
+        "render": "lifecycle: canonical\nnature: rendered\nintent: x\nrefs: [/base/domain/alpha.md]\nrender: []\n",
+        "version": "lifecycle: deliverable\nnature: recomputable\nintent: x\nversions: [{ version: [], date: [] }]\n",
+    })
+    assert [(f["slug"], f["code"], f["message"]) for f in check(k)["findings"]] == [
+        ("composed", "PROJ_MISSING_KEY", "missing key 'refs' (required on a composed projection)"),
+        ("intent", "PROJ_MISSING_KEY", "missing key 'intent'"),
+        ("lifecycle", "PROJ_MISSING_KEY", "missing key 'lifecycle'"),
+        ("nature", "PROJ_MISSING_KEY", "missing key 'nature'"),
+        ("render", "PROJ_MISSING_KEY", "missing key 'render' (required on a rendered projection)"),
+        ("rendered", "PROJ_MISSING_KEY", "missing key 'refs' (required on a rendered projection)"),
+        ("version", "PROJ_BAD_VALUE", "versions[0] has no version or date")]
+
+
+def test_sdr_0032_worked_example_a_handoff_under_review_passes_with_one_warning_and_records_its_hashes(tmp_path, capsys):
+    adr = "/base/decisions/architecture/ADR-0001-x.md"
+    text = ("lifecycle: deliverable\nnature: composed\ntemplate: handoff\nintent: x\nrefs:\n"
+            f"  - {{ path: {DRAFT_A}, sha256: pending }}\n  - {{ path: {adr}, sha256: pending }}\nversions: []\n")
+    k = _drafts(tmp_path, {"handoff": text}, files={adr.lstrip("/"): _concept("stable")})
+    f = k / "projections" / "handoff" / MANIFEST
+    assert _found(check(k)) == [
+        ("PROJ_BAD_VALUE", f"refs[0].sha256 of {DRAFT_A} is not 64 lowercase hex characters"),
+        ("PROJ_BAD_VALUE", f"refs[1].sha256 of {adr} is not 64 lowercase hex characters"),
+        ("PROJ_REF_DRAFT", f"refs[0] {DRAFT_A} has status: draft")]
+    assert main([str(k), "--record-hashes", "handoff"]) == 0
+    m = yaml.safe_load(f.read_text(encoding="utf-8"))
+    assert [r["sha256"] for r in m["refs"]] == [_sha(k, DRAFT_A.lstrip("/")), _sha(k, adr.lstrip("/"))]
+    assert (m["template"], m["versions"]) == ("handoff", [])
+    warning = _draft("handoff", f"refs[0] {DRAFT_A} has status: draft")
+    assert check(k)["findings"] == [warning]
+    capsys.readouterr()
+    assert main([str(k)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"WARN PROJ_REF_DRAFT handoff: refs[0] {DRAFT_A} has status: draft",
+                                                    "1 projections · 0 errors · 1 warnings"]
+    assert main([str(k), "--strict"]) == 1
+    capsys.readouterr()
+    f.write_text(f.read_text(encoding="utf-8").replace(
+        "versions: []", "versions:\n  - { version: '1', date: 2026-11-16, commit: 8d41c07, sent_to: team:x }"),
+        encoding="utf-8")
+    assert check(k)["findings"] == [warning]
 
 
 def test_no_bundle_is_exit_2(tmp_path, capsys):

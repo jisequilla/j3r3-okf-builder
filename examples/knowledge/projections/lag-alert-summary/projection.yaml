@@ -1,0 +1,11 @@
+lifecycle: deliverable
+nature: composed
+intent: >-
+  For the merchant support team of Demo Payments: what a payments consumer lag alert means for
+  merchants and who acts on it, from the accepted event bus decision and the lag alert runbook.
+  Half a page, no operating steps and nothing beyond these refs.
+refs:
+  - { path: /base/decisions/architecture/ADR-0001-adopt-kafka.md, sha256: f4cc6916728a53efcf6ef7c558555ac5bd96f1bdb0f44c828dbfbc39b8047df1 }
+  - { path: /base/runbooks/consumer-lag-alert.md, sha256: fb835b16530b4c867d3acdec258c394942414a35170bc6611b38928c6ce3176a }
+versions:
+  - { version: "1", date: 2026-11-16, commit: 8d41c07, to: team:merchant-support }
