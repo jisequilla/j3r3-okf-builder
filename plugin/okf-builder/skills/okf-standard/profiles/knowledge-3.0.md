@@ -92,6 +92,7 @@ types:
       distillation_status: { type: enum, values: [pending, distilled, conflict], code: BAD_DISTILLATION_STATUS, required: { level: warn, code: FRAGMENT_NO_FIELD } }
       material: { type: list, of: map, keys: { path: { type: string, required: true }, sha256: { type: string, required: true } }, level: warn, code: BAD_MATERIAL, note: "Each file the record was taken from: path, a bundle path or one relative to the bundle root, and sha256, the 64-hex digest of the file as kept" }
       repository: { type: map, keys: { url: { type: string, required: true }, commit: { type: string, required: true } }, level: warn, code: BAD_REPOSITORY, note: "The repository the record was taken from, at the full 40-hex commit" }
+      decision_mode: { type: enum, values: [ask, return], level: warn, code: BAD_DECISION_MODE, note: "ask for a decision requested before work continues, return for one already taken and recorded afterwards; absent on a fragment that is not a decision" }
   Open Question:
     directory: /base/questions/
     description: What the team does not know yet, named <kebab-slug>.md
@@ -118,6 +119,7 @@ sources:
   - { id: types, resource: references/OKF-STANDARD.md, title: "OKF standard §4: Profile type vocabulary" }
   - { id: domain-profile, resource: references/OKF-STANDARD.md, title: "OKF standard §4.1: Domain Profile" }
   - { id: bundles, resource: references/OKF-STANDARD.md, title: "OKF standard §2.2: Domain and operational bundles" }
+  - { id: decision-port, resource: references/OKF-STANDARD.md, title: "OKF standard §4.2: The decision port" }
   - { id: frontmatter, resource: references/OKF-STANDARD.md, title: "OKF standard §3.1: Frontmatter" }
   - { id: conformance, resource: references/OKF-STANDARD.md, title: "OKF standard §7: Conformance" }
   - { id: spec-computation, resource: references/OKF-SPEC-v0.2.md, title: "OKF spec v0.2 §10.2: Contract fields of an Attested Computation" }
@@ -132,7 +134,7 @@ The types of the standard's type vocabulary, each with its usual directory and t
 
 # What lint reports from it
 
-A requirement that declares a `code` is reported under that code at its declared level, so the per-field checks of a Knowledge Fragment and an Open Question keep the codes and levels they had in code, an Open Question's `asked_in` reported only when no `sources` entry names its origin either[^domain-profile]: `FRAGMENT_NO_FIELD` and `QUESTION_NO_FIELD` (warnings), `BAD_DISTILLATION_STATUS` and `BAD_QUESTION_STATUS` (errors), `BAD_ACTOR`, `BAD_ISO`, `BAD_MATERIAL` and `BAD_REPOSITORY` (warnings). These are reported in every bundle. A blank value (empty text, list or map) counts as missing.
+A requirement that declares a `code` is reported under that code at its declared level, so the per-field checks of a Knowledge Fragment and an Open Question keep the codes and levels they had in code, an Open Question's `asked_in` reported only when no `sources` entry names its origin either[^domain-profile]: `FRAGMENT_NO_FIELD` and `QUESTION_NO_FIELD` (warnings), `BAD_DISTILLATION_STATUS` and `BAD_QUESTION_STATUS` (errors), `BAD_ACTOR`, `BAD_ISO`, `BAD_MATERIAL`, `BAD_REPOSITORY` and `BAD_DECISION_MODE` (warnings). These are reported in every bundle. A blank value (empty text, list or map) counts as missing.
 
 A field without a code is checked in a bundle that has a `base/profile.md`, like every item of that bundle's own profile: at its declared level, `error` when absent, under the generic code of §4.1 (`PROFILE_ENUM` for a value outside an enum, `PROFILE_FIELD_TYPE` for a value of another type), with `built-in` as its source[^domain-profile]. A bundle without a `base/profile.md` gets no finding from them. `okf-lint --profiles` lists every field with its type and note.
 
@@ -187,6 +189,7 @@ No extra fields: the common keys of §3.1 and the body headings of their templat
 - `distillation_status` is `pending`, `distilled` or `conflict`; another value is `BAD_DISTILLATION_STATUS`, an error, because the distillation workflow reads it[^conformance].
 - `material`, optional: a list of maps `{ path, sha256 }`, each file the record was taken from, so a reader can tell the record's source was not altered after capture[^types]. `path` is a bundle path or one relative to the bundle root, `sha256` the 64-hex digest of the file as kept. An item that is not such a map, lacks a key, or holds a `sha256` that is not 64 hex digits (a value YAML reads as a number included) is `BAD_MATERIAL`, a warning. A single map is read as a one-item list. Lint hashes a well-formed item's file when it is in the bundle; that check is the OKF profile's, not this profile's (`FRAGMENT_MATERIAL_CHANGED`)[^conformance].
 - `repository`, optional: a map `{ url, commit }`, the repository the record was taken from, at its full 40-hex commit in either case[^types]. A value that is not such a map, a missing or non-text `url`, or a `commit` that is missing, short or not hex is `BAD_REPOSITORY`, a warning. Lint never fetches it.
+- `decision_mode`, optional: `ask` when the fragment records a decision requested before work continued, `return` when it records one already taken and recorded afterwards; a fragment without it is not a decision fragment[^decision-port]. Another value is `BAD_DECISION_MODE`, a warning. Lint does not check the three parts of a decision's record.
 
 ## Open Question
 

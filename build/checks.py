@@ -1439,6 +1439,117 @@ def fragment_destination(tmp: Path) -> None:
           f"({len(instructions)} characters), both within 8000")
 
 
+# The decision port (SDR-0034): the template's path as every package names it, with or without its prefix
+DECISION_TEMPLATE = "templates/decision-fragment.md"
+# The texts okf-fragment's section "A decision" holds once each, in the source and in every package
+DECISION_FRAGMENT_TEXTS = (
+    "`ask` when the decision was requested before work continued, `return` when it was already taken and is recorded "
+    "afterwards",
+    "The answer is the person's literal words",
+    "One fragment per decision, even when a channel collects several at once.",
+    "is the instance the decision is about, settled as step 1 says",
+    "Record the question, each option and the answer as they were shown and given.",
+    "A decision left unanswered stays on the page and gets no fragment.",
+    "`origin: structured question`",
+    "`origin: pending-decisions page`",
+    DECISION_TEMPLATE)
+DECISION_HEADING = "### 4.2 The decision port"
+DECISION_CODE = "BAD_DECISION_MODE"
+# How many times each file names the code: the standard in §4.1 twice, §4.2 and §7; the built-in profile in its
+# field, in "What lint reports from it" and in the field's item
+DECISION_CODE_COUNTS = {"standard": 4, "profile": 3}
+# The texts that follow in the other files, each once
+DECISION_FOLLOWS = {"okf-lint": "`BAD_DECISION_MODE` (warning)", "okf-standard": DECISION_TEMPLATE,
+                    "profile": "- `decision_mode`, optional:"}
+DECISION_FILES = {"standard": REF / "references" / "OKF-STANDARD.md", "profile": REF / "profiles" / "knowledge-3.0.md",
+                  "okf-lint": PLUGIN / "skills" / "okf-lint" / "SKILL.md",
+                  "okf-standard": PLUGIN / "skills" / "okf-standard" / "SKILL.md"}
+
+
+def _decision_fragment_wrong(body: str) -> list[str]:
+    return [f"{t[:50]!r}... is there {body.count(t)} times, not once" for t in DECISION_FRAGMENT_TEXTS
+            if body.count(t) != 1]
+
+
+def _decision_files_wrong(texts: dict[str, str]) -> list[str]:
+    """What the standard, the built-in profile, okf-lint and okf-standard lack: §4.2's heading once, between §4.1 and
+    §5; the code as many times as DECISION_CODE_COUNTS says; each text of DECISION_FOLLOWS once."""
+    wrong = []
+    lines = texts["standard"].splitlines()
+    heads = [lines.index(h) if lines.count(h) == 1 else None
+             for h in ("### 4.1 Domain Profile", DECISION_HEADING, "## 5. Reserved files")]
+    if None in heads or not heads[0] < heads[1] < heads[2]:
+        wrong.append(f"the standard does not hold {DECISION_HEADING!r} once, between §4.1 and §5")
+    wrong += [f"{name} names {DECISION_CODE} {texts[name].count(DECISION_CODE)} times, not {n}"
+              for name, n in DECISION_CODE_COUNTS.items() if texts[name].count(DECISION_CODE) != n]
+    wrong += [f"{name} holds {t!r} {texts[name].count(t)} times, not once" for name, t in DECISION_FOLLOWS.items()
+              if texts[name].count(t) != 1]
+    return wrong
+
+
+def decision_port(tmp: Path) -> None:
+    """SDR-0034's decision port: the standard's §4.2 heading once between §4.1 and §5 and BAD_DECISION_MODE named 4
+    times there and 3 times in the built-in profile, okf-lint naming the code and okf-standard the template once,
+    the profile's decision_mode item once; okf-fragment's nine texts of a decision once each in the source, the
+    Copilot pack, the Cowork package and the agent package; the template in okf-fragment's Cowork and agent copies
+    byte for byte the source and in no copy of okf-capture or okf-distill; each check failing on its planted bug
+    (reads the m365 and copilot steps' output)"""
+    texts = {name: text(path) for name, path in DECISION_FILES.items()}
+    wrong = _decision_files_wrong(texts)
+    expect(not wrong, "; ".join(wrong))
+    print(f"{DECISION_FILES['standard']} holds {DECISION_HEADING!r} once between §4.1 and §5; {DECISION_CODE} is named "
+          f"{DECISION_CODE_COUNTS['standard']} times there and {DECISION_CODE_COUNTS['profile']} times in the built-in "
+          f"profile; {', '.join(f'{n} holds {t!r}' for n, t in DECISION_FOLLOWS.items())} once")
+    standard = texts["standard"]
+    section = standard[standard.index(DECISION_HEADING):standard.index("\n---\n\n## 5. Reserved files")]
+    plants = {"the §4.2 heading removed": {**texts, "standard": standard.replace(DECISION_HEADING + "\n", "", 1)},
+              "the §4.2 heading renamed": {**texts, "standard": standard.replace(DECISION_HEADING,
+                                                                                 "### 4.2 Decisions", 1)},
+              "§4.2 moved after §5": {**texts, "standard": standard.replace(section, "", 1) + "\n" + section}}
+    plants |= {f"one {DECISION_CODE} removed from {name}": {**texts, name: texts[name].replace(DECISION_CODE, "X", 1)}
+               for name in DECISION_CODE_COUNTS}
+    plants["the code dropped from §7"] = {**texts, "standard": standard.replace(
+        f"nor `return` (`{DECISION_CODE}`)", "nor `return`", 1)}
+    plants |= {f"{t!r} removed from {name}": {**texts, name: texts[name].replace(t, "", 1)}
+               for name, t in DECISION_FOLLOWS.items()}
+    missed = [name for name, planted in plants.items() if planted == texts or not _decision_files_wrong(planted)]
+    expect(not missed, f"the decision port's check of the standard and the other files misses: {missed}")
+    print(f"that check fails on each of its {len(plants)} planted bugs: {', '.join(plants)}")
+
+    places = {"source": PLUGIN / "skills", "Copilot pack": Path("dist/copilot/.github/skills"),
+              "Cowork package": M365, "agent package": Path("dist/m365/agent-package/skills")}
+    for where, root in places.items():
+        wrong = _decision_fragment_wrong(text(root / "okf-fragment" / "SKILL.md"))
+        expect(not wrong, f"okf-fragment in the {where}: {'; '.join(wrong)}")
+    copilot = ".github/skills/okf-standard/" + DECISION_TEMPLATE
+    expect(copilot in text(places["Copilot pack"] / "okf-fragment" / "SKILL.md"),
+           f"the Copilot pack's okf-fragment does not name {copilot}")
+    print(f"okf-fragment holds its {len(DECISION_FRAGMENT_TEXTS)} texts of a decision once each in the "
+          f"{', '.join(places)}; the Copilot pack's names {copilot}")
+    source = text(places["source"] / "okf-fragment" / "SKILL.md")
+    fragment_plants = {}
+    for i, t in enumerate(DECISION_FRAGMENT_TEXTS, 1):
+        fragment_plants[f"text {i} removed"] = source.replace(t, "", 1)
+        fragment_plants[f"text {i} doubled"] = source + "\n" + t + "\n"
+        fragment_plants[f"text {i} reworded"] = source.replace(t, t.replace(" ", "  ", 1) if " " in t
+                                                               else t.replace("-", "_"), 1)
+    missed = [name for name, planted in fragment_plants.items() if planted == source
+              or not _decision_fragment_wrong(planted)]
+    expect(not missed, f"the okf-fragment check misses: {missed}")
+    print(f"that check fails on each of the {len(DECISION_FRAGMENT_TEXTS)} texts removed, doubled and reworded")
+
+    template = (ROOT / REF / DECISION_TEMPLATE).read_bytes()
+    for where in ("Cowork package", "agent package"):
+        copy = ROOT / places[where] / "okf-fragment" / DECISION_TEMPLATE
+        expect(copy.is_file() and copy.read_bytes() == template,
+               f"okf-fragment in the {where}: {DECISION_TEMPLATE} missing or not byte for byte the source")
+    shipped = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "dist" / "m365").rglob("decision-fragment.md")
+                     if p.parent.parent.name in ("okf-capture", "okf-distill"))
+    expect(not shipped, f"{DECISION_TEMPLATE} reaches okf-capture or okf-distill: {shipped}")
+    print(f"okf-fragment's Cowork and agent copies carry {DECISION_TEMPLATE} byte for byte the source; no copy of "
+          "okf-capture or okf-distill carries it")
+
+
 # The sentence each of the five skills holds once: how the id of the person at the keyboard is got (ADR-0045)
 PERSON_ID = ("The id of the person at the keyboard (ADR-0045): propose a `human:<id>` the bundle already uses that "
              "equals the part of `git config user.email` before the `@` or `git config user.name` in kebab-case, else "
@@ -3198,7 +3309,8 @@ def pr_message(tmp: Path) -> None:
 STEPS = {"unit": unit, "init-0.2": init_02, "writing-guide": writing_guide, "decision-template": decision_template, "init-0.1": init_01, "google-fixtures": google_fixtures,
          "migration": migration, "profile-migration": profile_migration, "m365": m365, "copilot": copilot,
          "builtin-profile": builtin_profile, "copies": copies, "m365-agent": m365_agent, "live-capture": live_capture, "tickets": tickets,
-         "metric-routing": metric_routing, "projection-text": projection_text, "fragment-destination": fragment_destination, "person-id": person_id,
+         "metric-routing": metric_routing, "projection-text": projection_text, "fragment-destination": fragment_destination, "decision-port": decision_port,
+         "person-id": person_id,
          "bundles": bundles, "index": index,
          "workflows": workflows, "obsidian-setup": obsidian_setup, "viewer": viewer, "dogfood": dogfood,
          "closing": closing, "harness": harness, "pr-message": pr_message}

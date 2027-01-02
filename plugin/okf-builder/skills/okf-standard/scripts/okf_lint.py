@@ -2912,10 +2912,11 @@ def _fill_rows(text: str) -> str:
 
 
 def _templates_bundle(k: Path, fill=_fill_template) -> dict[str, str]:
-    """Each concept template written with fill into the 3.0 bundle k, in its type's usual directory: the template
-    of each path written."""
+    """Each concept template written with fill into the 3.0 bundle k, in its type's usual directory, a second
+    template of one type under a file name of its own: the template of each path written."""
     templates = Path(__file__).resolve().parent.parent / "templates"
     types = load_profile(k).types
+    own_file = {"decision-fragment.md": "2026-11-02-decision.md"}
     where = {}
     for tpl in sorted(templates.glob("*.md")):
         if tpl.name in ("log.md", "root-index.md", "domain-profile.md"):
@@ -2923,7 +2924,7 @@ def _templates_bundle(k: Path, fill=_fill_template) -> dict[str, str]:
         text = fill(tpl.read_text(encoding="utf-8"), tpl.name)
         t = re.search(r"^type: (.+)$", text, re.M).group(1).strip()
         d = (types[t].get("directory") or "/").strip("/")
-        rel = "/".join(x for x in (d, _TEMPLATE_FILE.get(t, "demo.md")) if x)
+        rel = "/".join(x for x in (d, own_file.get(tpl.name) or _TEMPLATE_FILE.get(t, "demo.md")) if x)
         (k / rel).parent.mkdir(parents=True, exist_ok=True)
         (k / rel).write_text(text, encoding="utf-8")
         if rel not in ("project.md", "conflict-log.md"):
@@ -4546,10 +4547,134 @@ def test_profiles_lists_the_keys_of_a_map_field_in_text_and_json(tmp_path, capsy
     assert ("  field material: list of map {path: string (required), sha256: string (required)}, level warn  "
             "[built-in]") in out
     assert "  field repository: map {url: string (required), commit: string (required)}, level warn  [built-in]" in out
+    assert "  field decision_mode: enum [ask, return], level warn  [built-in]" in out.splitlines()
     assert main([str(k), "--profiles", "--json"]) == 0
     fields = json.loads(capsys.readouterr().out)["types"]["Knowledge Fragment"]["fields"]
     assert fields["material"]["keys"]["sha256"] == {"type": "string", "required": True}
     assert fields["repository"]["code"] == "BAD_REPOSITORY"
+
+
+_DECISION_RECORD = ('# Record\n\n## Question\n\nShip on Friday?\n\n## Options\n\n- Yes (Recommended)\n- No\n\n'
+                    '## Answer\n\n"Yes (Recommended)"\n\n# Distillation\n\nNone yet.\n')
+_BAD_DECISION_MODE = ("WARN", "BAD_DECISION_MODE", _FRAGMENT, "decision_mode 'pending' is not ask|return (§7)")
+
+
+def _decision_fragment(mode: str | None, body: str = _DECISION_RECORD, fields: str = _FRAGMENT_FIELDS) -> str:
+    """A Knowledge Fragment with the four capture fields and, unless mode is None, decision_mode: <mode>."""
+    line = "" if mode is None else f"decision_mode: {mode}\n"
+    return "---\ntype: Knowledge Fragment\ntitle: M\ndescription: M.\nstatus: draft\n" + fields + line + _GEN + "---\n\n" + body
+
+
+def _every_finding(rep: Report) -> list[tuple]:
+    return [(i["level"], i["code"], i["path"], i["message"]) for i in rep.items]
+
+
+def _without_profile(tmp_path: Path, fragment: str) -> Path:
+    k = _bundle_30(_mkdir(tmp_path))
+    (k / _FRAGMENT).write_text(fragment, encoding="utf-8")
+    return k
+
+
+def test_decision_mode_ask_and_return_draw_no_finding_with_and_without_a_profile(tmp_path):
+    for mode in ("ask", "return"):
+        assert _every_finding(lint(_profiled(tmp_path / f"own-{mode}", "", _decision_fragment(mode)))[0]) == [], mode
+        assert _every_finding(lint(_without_profile(tmp_path / f"none-{mode}", _decision_fragment(mode)))[0]) == [], mode
+
+
+def test_another_decision_mode_is_one_warning_with_and_without_a_profile(tmp_path):
+    assert _every_finding(lint(_profiled(tmp_path / "own", "", _decision_fragment("pending")))[0]) == [_BAD_DECISION_MODE]
+    assert _every_finding(lint(_without_profile(tmp_path / "none", _decision_fragment("pending")))[0]) == [_BAD_DECISION_MODE]
+
+
+def test_a_fragment_without_decision_mode_draws_no_finding(tmp_path):
+    assert _every_finding(lint(_profiled(tmp_path / "own", "", _decision_fragment(None)))[0]) == []
+    assert _every_finding(lint(_without_profile(tmp_path / "none", _decision_fragment(None)))[0]) == []
+
+
+def test_lint_does_not_read_the_three_parts_of_a_decision_record(tmp_path):
+    """SDR-0034 decision 9: a decision fragment's body is read as any fragment's, never for its three parts."""
+    q, o, a = "## Question\n\nShip on Friday?\n\n", "## Options\n\n- Yes\n- No\n\n", '## Answer\n\n"Yes"\n\n'
+    d = "# Distillation\n\nNone yet.\n"
+    records = {
+        "7 no answer": "# Record\n\n" + q + o + d,
+        "8 an empty answer": "# Record\n\n" + q + o + "## Answer\n\n" + d,
+        "9 none of the three": "# Record\n\nWe ship on Friday, as the team agreed in the call.\n\n" + d,
+        "9a an empty question": "# Record\n\n## Question\n\n" + o + a + d,
+        "9b empty options": "# Record\n\n" + q + "## Options\n\n" + a + d,
+        "9c answer, options, question": "# Record\n\n" + a + o + q + d,
+    }
+    assert len(set(records.values())) == len(records)
+    for n, (row, body) in enumerate(records.items()):
+        k = _profiled(tmp_path / str(n), "", _decision_fragment("ask", body))
+        assert _every_finding(lint(k)[0]) == [], row
+
+
+def test_any_origin_text_on_a_decision_fragment_draws_no_finding(tmp_path):
+    for n, origin in enumerate(("structured question", "pending-decisions page", "a call with the client")):
+        fields = _FRAGMENT_FIELDS.replace("origin: Weekly meeting", f"origin: {origin}")
+        assert fields != _FRAGMENT_FIELDS
+        k = _profiled(tmp_path / str(n), "", _decision_fragment("return", fields=fields))
+        assert _every_finding(lint(k)[0]) == [], origin
+
+
+def test_a_local_type_that_declares_decision_mode_again_is_profile_redefined(tmp_path):
+    keys = ("types:\n  Decision Record: { extends: Knowledge Fragment, fields: { decision_mode: "
+            "{ type: enum, values: [ask, return] } } }\n")
+    assert _every_finding(lint(_profiled(tmp_path, keys))[0]) == [
+        ("ERROR", "PROFILE_REDEFINED", "base/profile.md", "type 'Decision Record' declares field 'decision_mode' "
+         "again, inherited from 'Knowledge Fragment' (built-in)")]
+
+
+def test_the_decision_fragment_template_filled_in_each_mode_draws_no_finding(tmp_path):
+    """SDR-0034 decision 9's test: the template's headings in order, and the template filled in each mode as the
+    only fragment of a clean 3.0 bundle with a base/profile.md draws no finding."""
+    from okf_common import split_frontmatter
+
+    template = (_templates_dir() / "decision-fragment.md").read_text(encoding="utf-8")
+    _, body = split_frontmatter(template)
+    assert [s.heading for s in body_sections(body.split("\n"))] == [
+        "# Record", "## Question", "## Options", "## Answer", "# Distillation"]
+    assert template.count("decision_mode: {{ask|return}}\n") == 1
+    for mode in ("ask", "return"):
+        k = _profiled(tmp_path / mode, "", _fill_template(template.replace("{{ask|return}}", mode)))
+        rep = lint(k)[0]
+        assert f"decision_mode: {mode}\n" in (k / _FRAGMENT).read_text(encoding="utf-8")
+        assert (_every_finding(rep), rep.errors, rep.warns) == ([], [], []), mode
+
+
+def test_the_template_sweeps_write_both_fragment_templates(tmp_path):
+    swept = ("log.md", "root-index.md", "domain-profile.md")  # the files _templates_bundle leaves out
+    names = sorted(t.name for t in _templates_dir().glob("*.md") if t.name not in swept)
+    k = _profiled(tmp_path, "")
+    where = _templates_bundle(k, lambda text, _: _fill_template(text))
+    assert sorted(where.values()) == names
+    assert {rel: name for rel, name in where.items() if rel.startswith("fragments/")} == {
+        "fragments/2026-11-02-demo.md": "fragment.md", "fragments/2026-11-02-decision.md": "decision-fragment.md"}
+
+
+def test_decision_mode_is_checked_in_an_operational_instance_from_both_roots(tmp_path):
+    """Standard §2.2: an instance with no base/profile.md of its own is checked against the domain bundle's chain,
+    whether lint runs on the domain bundle or on the instance's directory."""
+    def instance(root: Path, fragments: dict[str, str | None]) -> Path:
+        extra = {f"fragments/{name}": _fragment("pending").replace("distillation_status: pending\n",
+                                                                   "distillation_status: pending\n"
+                                                                   + (f"decision_mode: {mode}\n" if mode else ""))
+                 for name, mode in fragments.items()}
+        k = _domain(root, {"requests/req-1": (_OPEN, extra)})
+        (k / "requests/req-1/fragments/index.md").write_text(
+            "# fragments\n\n" + "".join(f"* [F]({name}) - F.\n" for name in sorted(fragments)), encoding="utf-8")
+        assert not (k / "requests/req-1" / OWN_REL).exists() and (k / OWN_REL).exists()
+        return k
+
+    k = instance(tmp_path / "ask", {"2026-11-09-ask.md": "ask", "2026-11-09-none.md": None})
+    assert _every_finding(lint(k)[0]) == []
+    assert _every_finding(lint(k / "requests/req-1")[0]) == []
+    k = instance(tmp_path / "pending", {"2026-11-09-pending.md": "pending"})
+    msg = "decision_mode 'pending' is not ask|return (§7)"
+    assert _every_finding(lint(k)[0]) == [
+        ("WARN", "BAD_DECISION_MODE", "requests/req-1/fragments/2026-11-09-pending.md", msg)]
+    assert _every_finding(lint(k / "requests/req-1")[0]) == [
+        ("WARN", "BAD_DECISION_MODE", "fragments/2026-11-09-pending.md", msg)]
 
 
 def test_material_whose_file_is_unchanged_passes_and_its_hash_is_computed(tmp_path, monkeypatch):
